@@ -26,7 +26,7 @@ All deployed inference must be bit-identical between encoder and decoder and use
   - Provide a shared finalization helper implementing `predicted = clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)` per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), with residual defined as `actual - predicted`.
   - Use explicit integer dtypes/accumulation widths (e.g., int64 accumulation) and document overflow assumptions; encoder batch and decoder sequential paths must call the same helpers.
 - Predictor protocol at the codec boundary:
-  - Define the injected `Predictor` protocol used by the codec loop: it receives the canonical reconstructed buffer (from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md)) and a causal cursor and returns one clamped integer point prediction per subpixel; it must never own traversal, container handling, image loading or entropy coding.
+  - Define the injected `Predictor` protocol used by the codec loop: it receives the canonical reconstructed buffer (from T-0002) and a causal cursor and returns one clamped integer point prediction per subpixel; it must never own traversal, container handling, image loading or entropy coding.
   - Support streaming point prediction `predict(...)` at a cursor and batch channel-plane prediction `predict_channel(...)` (or equivalent documented names) so encoder batched and decoder sequential paths can be compared; both must produce identical integer predictions for the same image under the shared causality contract. Batch prediction must not read current/future pixels or later channels even when given a full array.
   - Predictions must be stateless with respect to past calls for the same image (or explicitly reset per image) and must not perform I/O, model loading or mutation of the reconstructed buffer.
 - Stable predictor IDs and registry/bundle contract:
@@ -38,7 +38,7 @@ All deployed inference must be bit-identical between encoder and decoder and use
 ## Out of scope
 
 - Concrete ML training/inference (linear/GBDT/CNN), model artifact serialization/checksums and loading (T-0010), entropy coding, container and codec loop.
-- Changing causal traversal/boundary semantics from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) or shared feature contract from [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md).
+- Changing causal traversal/boundary semantics from T-0002 or shared feature contract from [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md).
 - Tests; tests belong to [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md).
 
 ## Acceptance
