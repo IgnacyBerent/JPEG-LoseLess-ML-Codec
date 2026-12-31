@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) | Fixed-point primitives, predictor protocol and registry/bundle contract | implementation |
-| [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md) | Tests for fixed-point primitives and predictor contract | tests |
 | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) | Residual mappers and shared causal context model | implementation |
 | [T-0005-T](T-0005-T-residual-mappers-and-shared-causal-context-model.md) | Tests for residual mappers and shared causal context model | tests |
 | [T-0006](T-0006-adaptive-golomb-rice-backend.md) | Adaptive Golomb-Rice backend and pure EntropyBackend protocol | implementation |

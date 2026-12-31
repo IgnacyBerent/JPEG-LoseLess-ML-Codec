@@ -1,10 +1,11 @@
 """Shared causal feature contract and builder for all ML predictors.
 
-Implements the shared target and feature contract of C-ADR-0002, C-ADR-0004,
-P-ADR-0001 and P-ADR-0006. The supervised target is the shared MED residual
-``actual_pixel - MED_prediction``. Features are strictly causal integer values
-extracted through the shared helper in ``jpg_compress.utils.pixels``; current
-or future pixels, future rows and later channels are never read.
+Implements the shared target and feature contract of C-ADR-0001, C-ADR-0002,
+C-ADR-0004, P-ADR-0001, P-ADR-0005 and P-ADR-0006. The supervised target is the
+shared MED residual ``actual_pixel - MED_prediction``. Features are strictly
+causal integer values extracted through the shared helper in
+``jpg_compress.utils.pixels``; current or future pixels, future rows and later
+channels are never read.
 
 The stable feature order is the same for every predictor. For a pixel at cursor
 ``(channel, row, col)`` the vector is ``int64`` with names returned by
