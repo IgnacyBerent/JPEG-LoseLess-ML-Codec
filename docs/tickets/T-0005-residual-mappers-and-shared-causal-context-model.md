@@ -1,7 +1,7 @@
 # T-0005 — Residual mappers and shared causal context model
 
 - **Type:** implementation
-- **Depends on:** [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)
+- **Depends on:** [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
@@ -10,7 +10,7 @@ Implement deterministic invertible residual mappers (`ZigzagMapper`, `HybridToke
 
 ## Context
 
-[E-ADR-0004](../adr/entropy/E0004-entropy-facade.md) separates the entropy facade into residual mapper, shared context model and backend. All selected entropy backends share exact context IDs and optional bias correction for fair comparisons ([E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md)). Context computation must be strictly causal and use the shared causal helper from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md).
+[E-ADR-0004](../adr/entropy/E0004-entropy-facade.md) separates the entropy facade into residual mapper, shared context model and backend. All selected entropy backends share exact context IDs and optional bias correction for fair comparisons ([E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md)). Context computation must be strictly causal and use the shared causal helper from T-0002.
 
 ## In scope
 
@@ -28,7 +28,7 @@ Implement deterministic invertible residual mappers (`ZigzagMapper`, `HybridToke
   - Expose deterministic token/sign/mantissa encode and token/sign/mantissa decode operations usable by facade/backends, plus maximum-token/alphabet metadata for the 8-bit residual range (`token` in `0..8`, alphabet size 9) and validation for out-of-range inputs.
 - Shared `ContextModel`:
   - Stable ID `shared_causal` (wire value) and deterministic mapping from reconstructed canonical image + cursor to an integer context ID in a moderate range (16–32 contexts for rANS table overhead; use 27 contexts in the default model below unless a versioned change is documented).
-  - Uses only already reconstructed causal values via the shared neighborhood utility from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md): left `a`, north `b`, north-west `c`, north-east `d`; never reads current/future pixels, future rows or later channels ([C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md)).
+  - Uses only already reconstructed causal values via the shared neighborhood utility from T-0002: left `a`, north `b`, north-west `c`, north-east `d`; never reads current/future pixels, future rows or later channels ([C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md)).
   - Default quantized-gradient context formula: `D1 = d - b`, `D2 = b - c`, `D3 = c - a`; quantize each with dead zone `q(v) = -1 if v < -2 else (1 if v > 2 else 0)`; context id `(q(D1)+1)*9 + (q(D2)+1)*3 + (q(D3)+1)` in `0..26`. Boundary values come from the shared fallback policy.
   - Provide batch channel-plane context computation and streaming context computation at a cursor with exact equality; same immutable logic runs in encoder and decoder for all backends.
 - Optional causal bias correction:

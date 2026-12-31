@@ -1,7 +1,7 @@
 # T-0003 — MED/LOCO-I baseline predictor and shared causal feature contract
 
 - **Type:** implementation
-- **Depends on:** [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md)
+- **Depends on:** none
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -10,7 +10,7 @@ Implement the classical MED/LOCO-I baseline prediction rule and the shared causa
 
 ## Context
 
-The project requires a LOCO-I/MED baseline predictor and three ML predictors that share one target and feature contract so compression differences are attributable to model family rather than feature changes ([P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)). The shared feature builder must be built on the causal neighborhood from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) and support equal batch and streaming results; the formal predictor protocol, stable IDs and registry arrive in [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md).
+The project requires a LOCO-I/MED baseline predictor and three ML predictors that share one target and feature contract so compression differences are attributable to model family rather than feature changes ([P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)). The shared feature builder must be built on the causal neighborhood from T-0002 and support equal batch and streaming results; the formal predictor protocol, stable IDs and registry arrive in [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md).
 
 ## In scope
 
@@ -22,7 +22,7 @@ The project requires a LOCO-I/MED baseline predictor and three ML predictors tha
 
 - MED/LOCO-I baseline:
   - Use the standard causal neighbors from the shared helper: left `a`, north `b`, north-west `c`, north-east `d`.
-  - Compute the fixed integer MED prediction with the standard LOCO-I rule (if `c >= max(a, b)` then `min(a, b)`; else if `c <= min(a, b)` then `max(a, b)`; else `a + b - c`), using the boundary fallback from [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md).
+  - Compute the fixed integer MED prediction with the standard LOCO-I rule (if `c >= max(a, b)` then `min(a, b)`; else if `c <= min(a, b)` then `max(a, b)`; else `a + b - c`), using the boundary fallback from T-0002.
   - Clamp final prediction to `[0, (1 << bit_depth) - 1]` deterministically and define residual as `actual - predicted` per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md).
   - Provide scalar/stream prediction at a cursor and batch channel-plane prediction; both must produce identical integer predictions for the same canonical buffer including tiny `1x1`, `2x2` and edge images, and must never read current/future pixels or later channels ([C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md)).
 - Shared feature contract and builder per [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md):
