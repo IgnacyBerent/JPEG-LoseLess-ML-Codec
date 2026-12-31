@@ -36,7 +36,3 @@ uv run pytest --cov=jpg_compress          # run tests with coverage
 ```
 
 CI runs formatting, linting, type checking, and tests on every push and pull request.
-
-## Documentation
-
-Architecture decision records live in [`docs/adr/`](docs/adr/README.md).
