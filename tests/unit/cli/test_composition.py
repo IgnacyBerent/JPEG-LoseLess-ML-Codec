@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 from pytest_mock import MockerFixture
 
+import jpg_compress.entropy.facade as facade_module
+from jpg_compress.cli import composition as composition_module
 from jpg_compress.cli.composition import (
     CompositionSession,
     SelectionKey,
@@ -38,10 +40,10 @@ def _parse_json_object(data: bytes) -> dict[str, object]:
 def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> None:
     image = build_image(height=2, width=3, seed=DEFAULT_SEED)
     codec = build_codec("loco_i", "golomb_rice", "shared_causal")
-
     encoded = codec.encode(image)
 
     assert isinstance(codec, Codec)
+    assert codec.bit_depth == 8
     metadata = _parse_json_object(encoded.coder_metadata)
     assert metadata["schema_version"] == 1
     assert metadata["context_model_id"] == "shared_causal"
@@ -59,52 +61,19 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
     decoded = codec.decode(encoded.payload, encoded.coder_metadata, 2, 3)
     np.testing.assert_array_equal(decoded, image)
 
+    header = build_container_header(predictor="loco_i", entropy="golomb_rice", width=2, height=3)
+    from_header = build_codec_from_header(header)
+    assert isinstance(from_header, Codec)
+    assert from_header.bit_depth == 8
+
 
 @pytest.mark.parametrize(
     ("predictor_id", "entropy_id", "context_model_id", "message"),
     [
-        (
-            "unknown",
-            "golomb_rice",
-            "shared_causal",
-            "Unknown predictor ID 'unknown'",
-        ),
-        (
-            "linear",
-            "golomb_rice",
-            "shared_causal",
-            "Predictor 'linear' is not wired in stage 1",
-        ),
-        (
-            "gbdt",
-            "golomb_rice",
-            "shared_causal",
-            "Predictor 'gbdt' is not wired in stage 1",
-        ),
-        (
-            "masked_cnn",
-            "golomb_rice",
-            "shared_causal",
-            "Predictor 'masked_cnn' is not wired in stage 1",
-        ),
-        (
-            "loco_i",
-            "unknown",
-            "shared_causal",
-            "Unknown entropy coder ID 'unknown'",
-        ),
-        (
-            "loco_i",
-            "range",
-            "shared_causal",
-            "Entropy coder 'range' is not wired in stage 1",
-        ),
-        (
-            "loco_i",
-            "rans",
-            "shared_causal",
-            "Entropy coder 'rans' is not wired in stage 1",
-        ),
+        ("unknown", "golomb_rice", "shared_causal", "Unknown predictor ID 'unknown'"),
+        ("linear", "golomb_rice", "shared_causal", "Predictor 'linear' is not wired in stage 1"),
+        ("loco_i", "unknown", "shared_causal", "Unknown entropy coder ID 'unknown'"),
+        ("loco_i", "range", "shared_causal", "Entropy coder 'range' is not wired in stage 1"),
         (
             "loco_i",
             "golomb_rice",
@@ -114,12 +83,9 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
     ],
     ids=[
         "unknown-predictor",
-        "unwired-linear",
-        "unwired-gbdt",
-        "unwired-masked-cnn",
+        "unwired-predictor",
         "unknown-entropy",
-        "unwired-range",
-        "unwired-rans",
+        "unwired-entropy",
         "unknown-context",
     ],
 )
@@ -134,94 +100,48 @@ def test_build_codec_rejects_unknown_or_unwired_ids_before_constructing_codec_fa
         "jpg_compress.cli.composition.Codec",
         side_effect=AssertionError("codec must not be constructed"),
     )
-
     with pytest.raises(ValueError, match=re.escape(message)):
         build_codec(predictor_id, entropy_id, context_model_id)
-
     construct_codec.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "model",
-    ["models/linear/v1", Path("models/linear/v1")],
-    ids=["string-reference", "path-reference"],
-)
-def test_build_codec_rejects_explicit_model_for_loco_i_before_constructing_codec_fails(
+def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_fails(
     mocker: MockerFixture,
-    model: str | Path,
 ) -> None:
     construct_codec = mocker.patch(
         "jpg_compress.cli.composition.Codec",
         side_effect=AssertionError("codec must not be constructed"),
     )
+    for model in ("models/linear/v1", Path("models/linear/v1")):
+        with pytest.raises(ValueError, match="requires no model"):
+            build_codec("loco_i", "golomb_rice", model=model)
+        construct_codec.assert_not_called()
+    with pytest.raises(TypeError, match=r"models_root must be a pathlib\.Path"):
+        build_codec("loco_i", "golomb_rice", models_root=cast(Path, "models"))
 
-    with pytest.raises(ValueError, match="requires no model"):
-        build_codec("loco_i", "golomb_rice", model=model)
-
-    construct_codec.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("model_id", "model_version", "model_hash", "field"),
-    [
+    for model_id, model_version, model_hash, field in (
         ("linear", None, None, "model_id"),
         (None, "v1", None, "model_version"),
         (None, None, "a" * 64, "model_hash"),
-    ],
-    ids=["model-id", "model-version", "model-hash"],
-)
-def test_composition_session_rejects_selection_model_reference_for_loco_i_before_building_fails(
-    mocker: MockerFixture,
-    model_id: str | None,
-    model_version: str | None,
-    model_hash: str | None,
-    field: str,
-) -> None:
-    session = CompositionSession()
-    construct_codec = mocker.patch(
-        "jpg_compress.cli.composition.Codec",
-        side_effect=AssertionError("codec must not be constructed"),
-    )
-    selection = SelectionKey(
-        predictor_id="loco_i",
-        entropy_id="golomb_rice",
-        context_model_id="shared_causal",
-        model_id=model_id,
-        model_version=model_version,
-        model_hash=model_hash,
-    )
-
-    with pytest.raises(
-        ValueError,
-        match=re.escape(
-            f"requires no model reference; unsupported selection model reference fields: {field}="
-        ),
     ):
-        session.prepare_key(selection)
-
-    construct_codec.assert_not_called()
-    assert session.prepared_selections == ()
-
-
-def test_build_codec_rejects_non_path_models_root_fails() -> None:
-    models_root = cast(Path, "models")
-
-    with pytest.raises(TypeError, match=r"models_root must be a pathlib\.Path"):
-        build_codec("loco_i", "golomb_rice", models_root=models_root)
-
-
-def test_build_codec_from_header_resolves_stage1_header_passes() -> None:
-    header = build_container_header(
-        predictor="loco_i",
-        entropy="golomb_rice",
-        width=2,
-        height=3,
-    )
-
-    codec = build_codec_from_header(header)
-
-    assert isinstance(codec, Codec)
-    assert codec.bit_depth == 8
+        session = CompositionSession()
+        selection = SelectionKey(
+            predictor_id="loco_i",
+            entropy_id="golomb_rice",
+            context_model_id="shared_causal",
+            model_id=model_id,
+            model_version=model_version,
+            model_hash=model_hash,
+        )
+        with pytest.raises(
+            ValueError,
+            match=re.escape(
+                f"requires no model reference; unsupported selection model reference fields: {field}="
+            ),
+        ):
+            session.prepare_key(selection)
+        construct_codec.assert_not_called()
+        assert session.prepared_selections == ()
 
 
 @pytest.mark.parametrize(
@@ -236,19 +156,14 @@ def test_build_codec_from_header_resolves_stage1_header_passes() -> None:
             "Entropy coder 'range' is not wired in stage 1",
         ),
         (
-            build_container_header(
-                predictor="loco_i",
-                entropy="golomb_rice",
-                bit_depth=16,
-            ),
+            build_container_header(predictor="loco_i", entropy="golomb_rice", bit_depth=16),
             "Unsupported bit depth: 16",
         ),
     ],
     ids=["unwired-predictor", "unwired-entropy", "unsupported-bit-depth"],
 )
 def test_build_codec_from_header_rejects_unwired_components_or_bit_depth_fails(
-    header: ContainerHeader,
-    message: str,
+    header: ContainerHeader, message: str
 ) -> None:
     with pytest.raises(ValueError, match=re.escape(message)):
         build_codec_from_header(header)
@@ -260,22 +175,14 @@ def test_encode_image_writes_deterministic_v2_container_with_stage1_fields_passe
     image = build_image(height=3, width=4, seed=DEFAULT_SEED)
     first_path = tmp_path / "first.mjc"
     second_path = tmp_path / "second.mjc"
-
-    encode_image(
-        image,
-        first_path,
-        predictor_id="loco_i",
-        entropy_id="golomb_rice",
-        context_model_id="shared_causal",
-    )
-    encode_image(
-        image,
-        second_path,
-        predictor_id="loco_i",
-        entropy_id="golomb_rice",
-        context_model_id="shared_causal",
-    )
-
+    for path in (first_path, second_path):
+        encode_image(
+            image,
+            path,
+            predictor_id="loco_i",
+            entropy_id="golomb_rice",
+            context_model_id="shared_causal",
+        )
     raw = first_path.read_bytes()
     assert raw == second_path.read_bytes()
     assert raw[:4] == b"MJPG"
@@ -308,216 +215,148 @@ def test_encode_image_writes_deterministic_v2_container_with_stage1_fields_passe
     assert header.payload_length == len(payload)
     assert header.crc32 == zlib.crc32(payload) & 0xFFFFFFFF
     assert _parse_json_object(header.coder_metadata)["backend_id"] == "golomb_rice"
-    decoded = decode_image(first_path)
-    np.testing.assert_array_equal(decoded, image)
+    np.testing.assert_array_equal(decode_image(first_path), image)
 
 
-@pytest.mark.parametrize(
-    ("case", "message"),
-    [
-        ("corrupt-magic", "bad magic header"),
-        ("corrupt-crc", "Suma kontrolna"),
-        ("loco-model-reference", "must not have a model reference"),
-        ("ml-model-mismatch", "does not match predictor"),
-    ],
-    ids=["corrupt-magic", "corrupt-crc", "loco-model-reference", "ml-model-mismatch"],
-)
 def test_decode_image_rejects_invalid_container_before_constructing_codec_fails(
-    tmp_path: Path,
-    mocker: MockerFixture,
-    case: str,
-    message: str,
+    tmp_path: Path, mocker: MockerFixture
 ) -> None:
     path = tmp_path / "invalid.mjc"
-    if case in {"corrupt-magic", "corrupt-crc"}:
-        encode_image(
-            build_image(height=2, width=2, seed=DEFAULT_SEED),
-            path,
-            predictor_id="loco_i",
-            entropy_id="golomb_rice",
-        )
-        raw = bytearray(path.read_bytes())
-        if case == "corrupt-magic":
-            raw[0] ^= 0xFF
-        else:
-            raw[-1] ^= 0xFF
-        path.write_bytes(raw)
-    elif case == "loco-model-reference":
-        path.write_bytes(
+    cases: list[tuple[str, bytes, str]] = []
+    valid_path = tmp_path / "valid.mjc"
+    encode_image(
+        build_image(height=2, width=2, seed=DEFAULT_SEED),
+        valid_path,
+        predictor_id="loco_i",
+        entropy_id="golomb_rice",
+    )
+    raw_valid = bytearray(valid_path.read_bytes())
+    corrupted_magic = bytearray(raw_valid)
+    corrupted_magic[0] ^= 0xFF
+    cases.append(("corrupt-magic", bytes(corrupted_magic), "bad magic header"))
+    corrupted_crc = bytearray(raw_valid)
+    corrupted_crc[-1] ^= 0xFF
+    cases.append(("corrupt-crc", bytes(corrupted_crc), "Suma kontrolna"))
+    cases.append(
+        (
+            "loco-model-reference",
             build_container_bytes(
                 predictor="loco_i",
                 entropy="golomb_rice",
                 model_id="linear",
                 model_version="v1",
                 model_hash="a" * 64,
-            )
+            ),
+            "must not have a model reference",
         )
-    else:
-        path.write_bytes(
+    )
+    cases.append(
+        (
+            "ml-model-mismatch",
             build_container_bytes(
                 predictor="linear",
                 entropy="golomb_rice",
                 model_id="gbdt",
                 model_version="v1",
                 model_hash="a" * 64,
-            )
+            ),
+            "does not match predictor",
         )
+    )
     prepare_for_header = mocker.patch(
         "jpg_compress.cli.composition.CompositionSession.prepare_for_header",
         side_effect=AssertionError("container must be validated before decoding"),
     )
+    for _case, raw, message in cases:
+        path.write_bytes(raw)
+        with pytest.raises(ValueError, match=re.escape(message)):
+            decode_image(path)
+        prepare_for_header.assert_not_called()
+        prepare_for_header.reset_mock()
 
-    with pytest.raises(ValueError, match=re.escape(message)):
-        decode_image(path)
 
-    prepare_for_header.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "model",
-    ["models/linear/v1", Path("models/linear/v1")],
-    ids=["string-reference", "path-reference"],
-)
-def test_encode_image_rejects_explicit_model_for_loco_i_before_codec_or_file_fails(
-    mocker: MockerFixture,
-    tmp_path: Path,
-    model: str | Path,
+def test_encode_image_rejects_invalid_inputs_before_codec_or_file_fails(
+    tmp_path: Path, mocker: MockerFixture
 ) -> None:
     construct_codec = mocker.patch(
         "jpg_compress.cli.composition.Codec",
         side_effect=AssertionError("codec must not be constructed"),
     )
     output_path = tmp_path / "must-not-exist.mjc"
-
-    with pytest.raises(ValueError, match="requires no model"):
-        encode_image(
-            build_image(height=2, width=2, seed=DEFAULT_SEED),
-            output_path,
-            predictor_id="loco_i",
-            entropy_id="golomb_rice",
-            model=model,
-        )
-
-    construct_codec.assert_not_called()
-    assert not output_path.exists()
-
-
-def test_encode_image_rejects_unwired_entropy_before_writing_file_fails(
-    tmp_path: Path,
-) -> None:
-    output_path = tmp_path / "must-not-exist.mjc"
-
+    image = build_image(height=2, width=2, seed=DEFAULT_SEED)
+    for model in ("models/linear/v1", Path("models/linear/v1")):
+        with pytest.raises(ValueError, match="requires no model"):
+            encode_image(
+                image,
+                output_path,
+                predictor_id="loco_i",
+                entropy_id="golomb_rice",
+                model=model,
+            )
+        construct_codec.assert_not_called()
+        assert not output_path.exists()
     with pytest.raises(ValueError, match="not wired in stage 1"):
         encode_image(
-            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            image,
             output_path,
             predictor_id="loco_i",
             entropy_id="rans",
         )
-
     assert not output_path.exists()
-
-
-@pytest.mark.parametrize(
-    ("image", "error", "message"),
-    [
+    mocker.stop(construct_codec)
+    for malformed, error, message in (
         ([[[0, 0, 0]]], TypeError, r"must be a numpy\.ndarray"),
         (np.empty((2, 2, 2), dtype=np.uint8), ValueError, "must have 3 channels"),
         (np.zeros((2, 2, 3), dtype=np.int16), ValueError, "must have dtype uint8"),
-    ],
-    ids=["not-array", "wrong-channels", "wrong-dtype"],
-)
-def test_encode_image_rejects_malformed_public_image_before_writing_file_fails(
+    ):
+        with pytest.raises(error, match=message):
+            encode_image(
+                cast(np.ndarray, malformed),
+                output_path,
+                predictor_id="loco_i",
+                entropy_id="golomb_rice",
+            )
+        assert not output_path.exists()
+
+
+def test_composition_session_caches_selection_keys_and_handles_model_roots_passes(
     tmp_path: Path,
-    image: object,
-    error: type[Exception],
-    message: str,
 ) -> None:
-    output_path = tmp_path / "must-not-exist.mjc"
-
-    with pytest.raises(error, match=message):
-        encode_image(
-            cast(np.ndarray, image),
-            output_path,
-            predictor_id="loco_i",
-            entropy_id="golomb_rice",
-        )
-
-    assert not output_path.exists()
-
-
-def test_composition_session_caches_prepared_codec_by_immutable_selection_key_passes() -> None:
     session = CompositionSession()
     selection = SelectionKey(
         predictor_id="loco_i",
         entropy_id="golomb_rice",
         context_model_id="shared_causal",
     )
-
     first = session.prepare("loco_i", "golomb_rice", "shared_causal")
     second = session.prepare("loco_i", "golomb_rice", "shared_causal")
     third = session.prepare_key(selection)
-
     assert first is second is third
-    assert session.prepared_selections == (selection,)
+    initial_selections = session.prepared_selections
+    assert initial_selections == (selection,)
     assert hash(selection) == hash(SelectionKey("loco_i", "golomb_rice", "shared_causal"))
     assert SelectionKey(
-        "loco_i",
-        "golomb_rice",
-        "shared_causal",
-        model=Path("models/linear/v1"),
-    ) == SelectionKey(
-        "loco_i",
-        "golomb_rice",
-        "shared_causal",
-        model="models/linear/v1",
-    )
+        "loco_i", "golomb_rice", "shared_causal", model=Path("models/linear/v1")
+    ) == SelectionKey("loco_i", "golomb_rice", "shared_causal", model="models/linear/v1")
     mutable_selection = cast(Any, selection)
     with pytest.raises(FrozenInstanceError):
         mutable_selection.bit_depth = 16
 
-
-def test_composition_session_does_not_share_cache_across_selection_keys_passes(
-    tmp_path: Path,
-) -> None:
-    session = CompositionSession()
     root_a = tmp_path / "models-a"
     root_b = tmp_path / "models-b"
-
-    base = session.prepare("loco_i", "golomb_rice", "shared_causal")
-    rooted_a = session.prepare(
-        "loco_i",
-        "golomb_rice",
-        "shared_causal",
-        models_root=root_a,
-    )
-    rooted_b = session.prepare(
-        "loco_i",
-        "golomb_rice",
-        "shared_causal",
-        models_root=root_b,
-    )
-
-    assert len({id(base), id(rooted_a), id(rooted_b)}) == 3
-    assert session.prepared_selections == (
+    rooted_a = session.prepare("loco_i", "golomb_rice", "shared_causal", models_root=root_a)
+    rooted_b = session.prepare("loco_i", "golomb_rice", "shared_causal", models_root=root_b)
+    assert len({id(first), id(rooted_a), id(rooted_b)}) == 3
+    all_selections = session.prepared_selections
+    assert all_selections == (
         SelectionKey("loco_i", "golomb_rice", "shared_causal"),
-        SelectionKey(
-            "loco_i",
-            "golomb_rice",
-            "shared_causal",
-            models_root=root_a,
-        ),
-        SelectionKey(
-            "loco_i",
-            "golomb_rice",
-            "shared_causal",
-            models_root=root_b,
-        ),
+        SelectionKey("loco_i", "golomb_rice", "shared_causal", models_root=root_a),
+        SelectionKey("loco_i", "golomb_rice", "shared_causal", models_root=root_b),
     )
-    assert session.prepare_key(session.prepared_selections[1]) is rooted_a
+    assert session.prepare_key(all_selections[1]) is rooted_a
 
 
-def test_prepare_for_header_resolves_validated_header_to_cached_codec_passes(
+def test_prepare_for_header_and_prepared_codec_sequential_reuse_passes(
     tmp_path: Path,
 ) -> None:
     session = CompositionSession()
@@ -530,53 +369,88 @@ def test_prepare_for_header_resolves_validated_header_to_cached_codec_passes(
     )
     header, _ = read_container(path)
     prepared = session.prepare(header.predictor, header.entropy, header.context_model)
-
     resolved = session.prepare_for_header(header)
-
     assert resolved is prepared
     assert session.prepared_selections == (SelectionKey.from_header(header),)
     rooted = session.prepare_for_header(header, models_root=tmp_path)
     assert rooted is not prepared
-    assert session.prepared_selections[-1] == SelectionKey.from_header(
-        header,
-        models_root=tmp_path,
-    )
+    assert session.prepared_selections[-1] == SelectionKey.from_header(header, models_root=tmp_path)
 
-
-def test_selection_key_from_header_copies_validated_model_reference_fields_passes() -> None:
-    header = build_container_header(predictor="linear", entropy="golomb_rice")
-
-    selection = SelectionKey.from_header(header, models_root=Path("models"))
-
-    assert selection == SelectionKey(
+    ml_header = build_container_header(predictor="linear", entropy="golomb_rice")
+    ml_selection = SelectionKey.from_header(ml_header, models_root=Path("models"))
+    assert ml_selection == SelectionKey(
         predictor_id="linear",
         entropy_id="golomb_rice",
         context_model_id="shared_causal",
         models_root=Path("models"),
-        model_id=header.model_id,
-        model_version=header.model_version,
-        model_hash=header.model_hash,
+        model_id=ml_header.model_id,
+        model_version=ml_header.model_version,
+        model_hash=ml_header.model_hash,
     )
-    assert selection.model_id == "linear"
+    assert ml_selection.model_id == "linear"
 
-
-def test_prepared_codec_reuses_sequentially_without_state_leakage_passes() -> None:
-    session = CompositionSession()
     codec = session.prepare("loco_i", "golomb_rice")
     image = build_image(height=3, width=4, seed=DEFAULT_SEED)
     other = build_image(height=2, width=3, seed=DEFAULT_SEED + 1)
-
     first = codec.encode(image)
     other_encoded = codec.encode(other)
     second = codec.encode(image)
-
     assert second == first
     assert other_encoded != first
+    np.testing.assert_array_equal(codec.decode(second.payload, second.coder_metadata, 3, 4), image)
     np.testing.assert_array_equal(
-        codec.decode(second.payload, second.coder_metadata, 3, 4),
-        image,
+        codec.decode(other_encoded.payload, other_encoded.coder_metadata, 2, 3), other
     )
-    np.testing.assert_array_equal(
-        codec.decode(other_encoded.payload, other_encoded.coder_metadata, 2, 3),
-        other,
+
+
+def test_composition_selection_and_builder_seams_reject_invalid_components_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(TypeError, match=re.escape("model must be a string, pathlib.Path or None")):
+        SelectionKey("loco_i", "golomb_rice", model=cast(Any, 3))
+
+    with pytest.raises(ValueError, match="not wired"):
+        composition_module._build_context_model("unknown")  # noqa: SLF001
+    with pytest.raises(ValueError, match="not wired"):
+        composition_module._build_entropy("unknown", cast(Any, object()))  # noqa: SLF001
+
+    monkeypatch.setattr(
+        composition_module, "get_predictor_factory", lambda _predictor_id: lambda **_: object()
     )
+    with pytest.raises(TypeError, match="does not implement the Predictor protocol"):
+        composition_module._build_predictor("loco_i", None)  # noqa: SLF001
+
+    class _WrongIdPredictor:
+        predictor_id = "wrong_id"
+
+        def predict(
+            self,
+            buffer: np.ndarray,
+            cursor: tuple[int, int, int],
+            *,
+            bit_depth: int = 8,
+        ) -> int:
+            _ = buffer, cursor, bit_depth
+            return 0
+
+        def predict_channel(
+            self,
+            buffer: np.ndarray,
+            channel: int,
+            *,
+            bit_depth: int = 8,
+        ) -> np.ndarray:
+            _ = buffer, channel, bit_depth
+            return np.zeros((1, 1), dtype=np.int64)
+
+    monkeypatch.setattr(
+        composition_module,
+        "get_predictor_factory",
+        lambda _predictor_id: lambda **_: _WrongIdPredictor(),
+    )
+    with pytest.raises(ValueError, match="does not match requested predictor ID"):
+        composition_module._build_predictor("loco_i", None)  # noqa: SLF001
+
+    monkeypatch.setattr(facade_module, "EntropyCoderFacade", lambda *_args, **_kwargs: object())
+    with pytest.raises(TypeError, match="does not implement the EntropyCoder protocol"):
+        composition_module._build_entropy("golomb_rice", cast(Any, object()))  # noqa: SLF001

@@ -20,6 +20,8 @@ from tests.factories.images import (
     build_causal_buffer,
     build_image,
     build_residual_stream,
+    build_sample_image,
+    mutate_non_causal,
 )
 from tests.factories.io import build_ppm, write_ppm
 
@@ -39,9 +41,11 @@ __all__ = [
     "build_model_metadata",
     "build_ppm",
     "build_residual_stream",
+    "build_sample_image",
     "canonical_json_bytes",
     "compute_bundle_hash",
     "make_rng",
+    "mutate_non_causal",
     "sha256_hex",
     "write_ppm",
 ]

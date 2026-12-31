@@ -7,11 +7,7 @@ import pytest
 
 from jpg_compress.cli import benchmark as benchmark_module
 from jpg_compress.cli.benchmark import CODECS, PreparedOwnCodec, prepare_own_codecs
-from jpg_compress.cli.composition import (
-    CompositionSession,
-    SelectionKey,
-    decode_image,
-)
+from jpg_compress.cli.composition import CompositionSession, SelectionKey, decode_image
 from jpg_compress.cli.main import build_parser
 from jpg_compress.codecs import BENCHMARK_CODECS, OWN_CODECS, OwnCodecSpec, own as own_module
 from jpg_compress.codecs.codec import Codec, EncodedPayload
@@ -29,11 +25,7 @@ EXTERNAL_CODECS = [
 
 
 class _RecordingSession(CompositionSession):
-    def __init__(
-        self,
-        events: list[object],
-        prepared_codecs: list[Codec],
-    ) -> None:
+    def __init__(self, events: list[object], prepared_codecs: list[Codec]) -> None:
         super().__init__()
         self._events = events
         self._prepared_codecs = prepared_codecs
@@ -62,7 +54,23 @@ class _RecordingSession(CompositionSession):
         return codec
 
 
-def test_codec_registries_are_separate_and_composed_in_order() -> None:
+def _fake_benchmark_row(file_name: str) -> dict[str, object]:
+    return {
+        "file": file_name,
+        "width": 1,
+        "height": 1,
+        "codec": "Raw (PPM)",
+        "size_bytes": 3,
+        "size_kb": 0.0,
+        "bpp": 24.0,
+        "ratio": 1.0,
+        "savings_pct": 0.0,
+        "time_s": 0.0,
+        "mp_per_s": 1.0,
+    }
+
+
+def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> None:
     assert list(BENCHMARK_CODECS) == EXTERNAL_CODECS
     assert list(OWN_CODECS) == ["Own/loco_i/golomb_rice"]
     assert list(CODECS) == [*EXTERNAL_CODECS, "Own/loco_i/golomb_rice"]
@@ -76,10 +84,30 @@ def test_codec_registries_are_separate_and_composed_in_order() -> None:
     assert (spec.model, spec.models_root) == (None, None)
     assert CODECS["Own/loco_i/golomb_rice"] is spec
 
+    session = CompositionSession()
+    prepared = prepare_own_codecs(session)
+    selection = SelectionKey(
+        predictor_id=spec.predictor_id,
+        entropy_id=spec.entropy_id,
+        context_model_id=spec.context_model_id,
+        model=spec.model,
+        models_root=spec.models_root,
+    )
+    assert len(prepared) == 1
+    assert prepared[0].name == "Own/loco_i/golomb_rice"
+    assert prepared[0].selection == selection
+    assert session.prepared_selections == (selection,)
+    assert prepared[0].codec is session.prepare(
+        spec.predictor_id,
+        spec.entropy_id,
+        spec.context_model_id,
+        model=spec.model,
+        models_root=spec.models_root,
+    )
+
 
 def test_encode_custom_times_only_codec_encode_and_writes_outside_timer_passes(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     events: list[str] = []
     encoded = EncodedPayload(payload=b"payload", coder_metadata=b"metadata")
@@ -98,127 +126,80 @@ def test_encode_custom_times_only_codec_encode_and_writes_outside_timer_passes(
             events.append("encode")
             return encoded
 
-    def fake_write(
-        path: Path,
-        image_arg: object,
-        encoded_arg: EncodedPayload,
-    ) -> None:
+    def fake_write(path: Path, image_arg: object, encoded_arg: EncodedPayload) -> None:
         events.append("write")
         written.append((path, image_arg, encoded_arg))
 
     monkeypatch.setattr(time, "perf_counter", fake_perf_counter)
-
     elapsed = own_module.encode_custom(
         image,
         output_path,
         codec=cast(Codec, FakeCodec()),
         write_encoded=fake_write,
     )
-
     assert elapsed == 0.25
     assert events == ["perf_counter", "encode", "perf_counter", "write"]
-    assert len(written) == 1
-    assert written[0][0] == output_path
-    assert written[0][1] is image
-    assert written[0][2] == encoded
+    assert written == [(output_path, image, encoded)]
     assert not output_path.exists()
 
 
-def test_prepare_own_codecs_uses_session_cache_and_spec_selection_passes() -> None:
-    session = CompositionSession()
-
-    prepared = prepare_own_codecs(session)
-
-    spec = OWN_CODECS["Own/loco_i/golomb_rice"]
-    entry = prepared[0]
-    selection = SelectionKey(
-        predictor_id=spec.predictor_id,
-        entropy_id=spec.entropy_id,
-        context_model_id=spec.context_model_id,
-        model=spec.model,
-        models_root=spec.models_root,
-    )
-    assert len(prepared) == 1
-    assert entry.name == "Own/loco_i/golomb_rice"
-    assert entry.selection == selection
-    assert session.prepared_selections == (selection,)
-    assert entry.codec is session.prepare(
-        spec.predictor_id,
-        spec.entropy_id,
-        spec.context_model_id,
-        model=spec.model,
-        models_root=spec.models_root,
-    )
-
-
+@pytest.mark.parametrize("mode", ["own", "external-only"], ids=["own", "external-only"])
 def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_passes(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
 ) -> None:
     image = build_image(height=2, width=3, seed=DEFAULT_SEED)
-    session = CompositionSession()
-    prepared = prepare_own_codecs(session)
     png_path = tmp_path / "input.png"
+    if mode == "own":
+        session = CompositionSession()
+        prepared = prepare_own_codecs(session)
 
-    def fail_if_reprepared(_session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
-        raise AssertionError("prepared custom codecs must be reused")
+        def fail_if_reprepared(_session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
+            raise AssertionError("prepared custom codecs must be reused")
 
-    monkeypatch.setattr(benchmark_module, "BENCHMARK_CODECS", {})
+        monkeypatch.setattr(benchmark_module, "BENCHMARK_CODECS", {})
+        monkeypatch.setattr(benchmark_module, "prepare_own_codecs", fail_if_reprepared)
+    else:
+        prepared = ()
+
+        def fake_external(_png_path: Path, _ppm_path: Path, _tmp_dir: Path) -> tuple[Path, float]:
+            out_path = tmp_path / "external.raw"
+            out_path.write_bytes(b"raw")
+            return out_path, 0.5
+
+        monkeypatch.setattr(benchmark_module, "BENCHMARK_CODECS", {"Raw (PPM)": fake_external})
     monkeypatch.setattr(benchmark_module, "get_png_dimensions", lambda _path: (3, 2))
     monkeypatch.setattr(benchmark_module, "png_to_ppm", lambda _png, _ppm: None)
     monkeypatch.setattr(benchmark_module, "read_ppm", lambda _path: image)
-    monkeypatch.setattr(benchmark_module, "prepare_own_codecs", fail_if_reprepared)
 
-    rows = benchmark_module.benchmark_image(
-        png_path,
-        tmp_path,
-        prepared_own_codecs=prepared,
-    )
+    rows = benchmark_module.benchmark_image(png_path, tmp_path, prepared_own_codecs=prepared)
 
-    assert len(rows) == 1
-    row = rows[0]
-    output_path = tmp_path / "out.mjc"
-    assert row["codec"] == prepared[0].name
-    assert (row["width"], row["height"]) == (3, 2)
-    assert row["size_bytes"] == output_path.stat().st_size
-    assert cast(float, row["time_s"]) >= 0.0
-    header, _ = read_container(output_path)
-    assert (header.width, header.height) == (3, 2)
-    assert (header.predictor, header.entropy) == ("loco_i", "golomb_rice")
-    assert header.model_id is None
-    np.testing.assert_array_equal(decode_image(output_path), image)
-
-
-def _fake_benchmark_row(file_name: str) -> dict[str, object]:
-    return {
-        "file": file_name,
-        "width": 1,
-        "height": 1,
-        "codec": "Raw (PPM)",
-        "size_bytes": 3,
-        "size_kb": 0.0,
-        "bpp": 24.0,
-        "ratio": 1.0,
-        "savings_pct": 0.0,
-        "time_s": 0.0,
-        "mp_per_s": 1.0,
-    }
+    if mode == "own":
+        assert len(rows) == 1
+        row = rows[0]
+        output_path = tmp_path / "out.mjc"
+        assert row["codec"] == prepared[0].name
+        assert (row["width"], row["height"]) == (3, 2)
+        assert row["size_bytes"] == output_path.stat().st_size
+        assert cast(float, row["time_s"]) >= 0.0
+        header, _ = read_container(output_path)
+        assert (header.width, header.height) == (3, 2)
+        assert (header.predictor, header.entropy) == ("loco_i", "golomb_rice")
+        assert header.model_id is None
+        np.testing.assert_array_equal(decode_image(output_path), image)
+    else:
+        assert len(rows) == 1
+        assert rows[0]["codec"] == "Raw (PPM)"
+        assert rows[0]["size_bytes"] == 3
+        assert rows[0]["time_s"] == 0.5
 
 
-def test_benchmark_parser_accepts_limit_and_defaults_to_none(tmp_path: Path) -> None:
-    parser = build_parser()
-
-    limited = parser.parse_args(["benchmark", str(tmp_path), "--limit", "2"])
-    default = parser.parse_args(["benchmark", str(tmp_path)])
-
-    assert limited.limit == 2
-    assert default.limit is None
-
-
-def test_run_benchmark_limit_selects_first_n_images(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+def test_benchmark_parser_and_limit_selection_passes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    parser = build_parser()
+    assert parser.parse_args(["benchmark", str(tmp_path), "--limit", "2"]).limit == 2
+    assert parser.parse_args(["benchmark", str(tmp_path)]).limit is None
+
     for name in ("03.png", "01.png", "02.png"):
         (tmp_path / name).write_bytes(b"")
     calls: list[str] = []
@@ -236,17 +217,14 @@ def test_run_benchmark_limit_selects_first_n_images(
     monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
     monkeypatch.setattr(benchmark_module, "benchmark_image", fake_benchmark_image)
     out = tmp_path / "out.csv"
-
     df = benchmark_module.run_benchmark(tmp_path, out, limit=2)
-
     assert calls == ["01.png", "02.png"]
     assert list(df["file"]) == ["01.png", "02.png"]
     assert out.is_file()
 
 
 def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_codecs_passes(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     for name in ("01.png", "02.png"):
         (tmp_path / name).write_bytes(b"")
@@ -275,9 +253,7 @@ def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_co
     monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
     monkeypatch.setattr(benchmark_module, "CompositionSession", make_session)
     monkeypatch.setattr(benchmark_module, "benchmark_image", fake_benchmark_image)
-
     df = benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv")
-
     assert len(sessions) == 1
     assert events == ["session", "prepare", "image", "image"]
     assert len(seen_prepared) == 2
@@ -286,14 +262,13 @@ def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_co
     assert list(df["file"]) == ["01.png", "02.png"]
 
 
-@pytest.mark.parametrize("limit", [0, -1])
-def test_run_benchmark_rejects_non_positive_limit(
+@pytest.mark.parametrize("case", ["non-positive-limit", "limit-exceeds-count", "no-png-files"])
+def test_run_benchmark_rejects_invalid_limit_and_missing_images_fails(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
-    limit: int,
+    case: str,
 ) -> None:
-    (tmp_path / "01.png").write_bytes(b"")
     monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
 
     def fail_if_called(
@@ -306,25 +281,22 @@ def test_run_benchmark_rejects_non_positive_limit(
         raise AssertionError("benchmark_image should not be called")
 
     monkeypatch.setattr(benchmark_module, "benchmark_image", fail_if_called)
-
-    with pytest.raises(SystemExit) as exc_info:
-        benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=limit)
-
-    assert exc_info.value.code == 1
-    assert "greater than 0" in capsys.readouterr().err
-
-
-def test_run_benchmark_rejects_limit_larger_than_image_count(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-) -> None:
+    if case == "no-png-files":
+        with pytest.raises(SystemExit) as exc_info:
+            benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv")
+        assert exc_info.value.code == 1
+        assert "Nie znaleziono plików .png" in capsys.readouterr().err
+        return
     for name in ("01.png", "02.png"):
         (tmp_path / name).write_bytes(b"")
-    monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
-
-    with pytest.raises(SystemExit) as exc_info:
-        benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=3)
-
-    assert exc_info.value.code == 1
-    assert "exceeds the number of PNG files (2)" in capsys.readouterr().err
+    if case == "non-positive-limit":
+        for limit in (0, -1):
+            with pytest.raises(SystemExit) as exc_info:
+                benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=limit)
+            assert exc_info.value.code == 1
+            assert "greater than 0" in capsys.readouterr().err
+    else:
+        with pytest.raises(SystemExit) as exc_info:
+            benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=3)
+        assert exc_info.value.code == 1
+        assert "exceeds the number of PNG files (2)" in capsys.readouterr().err

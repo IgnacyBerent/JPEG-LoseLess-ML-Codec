@@ -8,6 +8,7 @@ from typing import Final
 
 import numpy as np
 
+from jpg_compress.utils.pixels import Cursor
 from tests.factories.helpers import DEFAULT_SEED, make_rng
 
 CHANNEL_ORDER: Final = ("G", "R", "B")
@@ -102,3 +103,35 @@ def build_causal_buffer(
                     buffer[row, col, channel] = valid[row, col, channel]
 
     return buffer
+
+
+def build_sample_image(
+    height: int,
+    width: int,
+    *,
+    kind: str = "random",
+    seed: int = DEFAULT_SEED,
+) -> np.ndarray:
+    """Build a deterministic sample image with the requested intensity pattern."""
+    image = build_image(height=height, width=width, seed=seed)
+    if kind == "saturated":
+        return np.where(image < 128, 0, 255).astype(np.uint8)
+    if kind == "random":
+        return image
+    raise ValueError(f"Unknown sample image kind: {kind}.")
+
+
+def mutate_non_causal(buffer: np.ndarray, cursor: Cursor) -> np.ndarray:
+    """Return a copy with every non-causal sample XOR-mutated."""
+    cursor_channel, cursor_row, cursor_col = cursor
+    mutated = buffer.copy()
+    for channel in range(buffer.shape[2]):
+        for row in range(buffer.shape[0]):
+            for col in range(buffer.shape[1]):
+                is_causal = channel < cursor_channel or (
+                    channel == cursor_channel
+                    and (row < cursor_row or (row == cursor_row and col < cursor_col))
+                )
+                if not is_causal:
+                    mutated[row, col, channel] = np.uint8(int(mutated[row, col, channel]) ^ 0xFF)
+    return mutated
