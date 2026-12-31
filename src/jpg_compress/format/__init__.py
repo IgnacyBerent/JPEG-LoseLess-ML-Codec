@@ -1,9 +1,6 @@
-"""File format package for versioned ``.mjc`` containers.
+"""File format package exporting versioned ``.mjc`` container helpers.
 
-Implements the container contract of C-ADR-0003, the deterministic
-serialization rules of C-ADR-0004 and the model-reference boundary of
-C-ADR-0006. This package contains no predictor, entropy or codec implementation
-logic.
+ADRs: C-ADR-0003, C-ADR-0004, C-ADR-0006.
 """
 
 from jpg_compress.format.container import ContainerHeader, read_container, write_container

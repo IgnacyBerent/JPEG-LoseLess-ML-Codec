@@ -1,4 +1,4 @@
-"""Lossless image compression package with lazy CLI entrypoint resolution."""
+"""Lossless image compression package."""
 
 from typing import TYPE_CHECKING
 

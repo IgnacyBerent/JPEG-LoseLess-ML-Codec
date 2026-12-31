@@ -1,21 +1,12 @@
 """Dependency-injected codec loop over causal G -> R -> B raster traversal.
 
-Implements the constructor-injected predictor/entropy contract of C-ADR-0001,
-the causal traversal, channel order and reconstruction rules of C-ADR-0002 and
-the deterministic clamped integer prediction and residual contract of
-C-ADR-0004, with the container/coder-metadata interface boundaries of
-C-ADR-0003 and C-ADR-0006, the selected entropy facade of E-ADR-0001 and
-E-ADR-0004, the predictor selection/artifact boundaries of P-ADR-0001 and
-P-ADR-0005, the trusted validated image boundary of C-ADR-0007 and the
-prepared-codec sequential reuse lifecycle of C-ADR-0008.
-
-The codec owns traversal, the canonical reconstructed buffer, residual
-computation and pixel reconstruction. It receives a ``Predictor`` and an
-``EntropyCoder`` facade through its constructor, constructs no concrete
-collaborators, performs no file/model/process I/O and contains no container
-logic. One configured codec graph may be reused sequentially across streams;
-every :meth:`Codec.encode` and :meth:`Codec.decode` enters a fresh stream that
-resets injected per-stream state, and concurrent/reentrant use is rejected.
+Owns traversal, the reconstructed buffer, residual computation and pixel
+reconstruction; receives ``Predictor`` and ``EntropyCoder`` through its
+constructor, constructs no concrete collaborators, performs no I/O and owns no
+container logic. One prepared codec is reused sequentially across streams;
+concurrent or reentrant use is rejected (C-ADR-0001, C-ADR-0002, C-ADR-0003,
+C-ADR-0004, C-ADR-0006, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001,
+P-ADR-0005).
 """
 
 from collections.abc import Callable
@@ -36,13 +27,7 @@ from jpg_compress.utils.pixels import (
 
 
 class EncodedPayload(NamedTuple):
-    """Encoded payload bytes and deterministic coder metadata.
-
-    Attributes:
-        payload: Entropy-coded image payload bytes.
-        coder_metadata: Deterministic coder metadata bytes exported after
-            encoding for the container coder metadata section.
-    """
+    """Encoded payload bytes and deterministic coder metadata."""
 
     payload: bytes
     coder_metadata: bytes
@@ -51,11 +36,8 @@ class EncodedPayload(NamedTuple):
 class Codec:
     """Injected high-level codec loop for lossless image encoding/decoding.
 
-    Traverses every subpixel in channel-major G -> R -> B raster order, uses
-    only already reconstructed causal samples for prediction and entropy
-    contexts, and reconstructs integers bit-exactly per C-ADR-0002 and
-    C-ADR-0004. A prepared codec is reusable sequentially across independent
-    streams; it is not safe for concurrent or reentrant use (C-ADR-0008).
+    A prepared codec is reusable sequentially across independent streams; it is
+    not safe for concurrent or reentrant use (C-ADR-0008).
     """
 
     def __init__(
@@ -66,14 +48,6 @@ class Codec:
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> None:
         """Bind injected collaborators and validate the supported bit depth.
-
-        Args:
-            predictor: Injected predictor implementing the ``Predictor``
-                protocol.
-            entropy: Injected entropy coder facade implementing the
-                ``EntropyCoder`` protocol.
-            bit_depth: Declared sample bit depth; only 8-bit samples are
-                supported currently.
 
         Raises:
             ValueError: If ``bit_depth`` is unsupported.
@@ -101,12 +75,7 @@ class Codec:
         return self._bit_depth
 
     def reset(self) -> None:
-        """Verify the codec is idle before sequential stream reuse.
-
-        Per-stream predictor/entropy/context state is reset explicitly by the
-        encoder/decoder stream entry on the next :meth:`encode` or
-        :meth:`decode`. Calling this between streams is safe; calling it while
-        a stream is active raises because live state must not be shared.
+        """Verify the codec is idle; per-stream state resets on stream entry.
 
         Raises:
             RuntimeError: If an encode or decode stream is currently active.
@@ -118,23 +87,14 @@ class Codec:
         self._stream_lock.release()
 
     def encode(self, image: np.ndarray) -> EncodedPayload:
-        """Encode a canonical G -> R -> B image into payload and coder metadata.
+        """Encode a canonical image into payload and coder metadata.
 
-        The reconstructed buffer starts empty and is updated with actual
-        pixels only in traversal order after each residual is encoded, so
-        predictions and entropy contexts see only already reconstructed causal
-        values.
-
-        Args:
-            image: ``(height, width, 3)`` ``uint8`` canonical G -> R -> B
-                image.
-
-        Returns:
-            The entropy payload bytes and deterministic coder metadata bytes.
+        Reconstructs in traversal order so predictors and contexts see only
+        causal values.
 
         Raises:
             TypeError: If ``image`` is not a NumPy array.
-            ValueError: If the image shape, channel count or dtype is invalid.
+            ValueError: If image shape, channel count or dtype is invalid.
         """
         spec = ImageSpec.from_buffer(image, bit_depth=self._bit_depth)
         self._enter_stream()
@@ -176,20 +136,8 @@ class Codec:
     ) -> np.ndarray:
         """Decode payload bytes into a canonical G -> R -> B image.
 
-        Starts from an empty/zero reconstructed buffer, decodes one residual
-        per subpixel in traversal order, reconstructs
-        ``actual = predicted + residual``, validates the sample range and
-        writes the result to the buffer.
-
-        Args:
-            payload: Encoded payload bytes from :meth:`encode`.
-            coder_metadata: Coder metadata bytes from :meth:`encode`.
-            height: Positive image height in pixels.
-            width: Positive image width in pixels.
-
-        Returns:
-            The reconstructed ``(height, width, 3)`` ``uint8`` canonical
-            G -> R -> B image.
+        Reconstructs ``actual = predicted + residual`` in traversal order and
+        rejects out-of-range samples.
 
         Raises:
             TypeError: If ``payload`` or ``coder_metadata`` is not bytes.

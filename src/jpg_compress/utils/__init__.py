@@ -1,1 +1,1 @@
-"""Infrastructure helpers for external tools and image I/O."""
+"""Shared image I/O, causal pixel, fixed-point and process helpers."""

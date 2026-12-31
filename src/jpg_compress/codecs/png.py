@@ -1,4 +1,4 @@
-"""PNG baselines."""
+"""PNG baseline encoders: unmodified copy and optipng optimization."""
 
 from pathlib import Path
 

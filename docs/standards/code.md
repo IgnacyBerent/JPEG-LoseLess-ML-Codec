@@ -54,12 +54,14 @@ The package decomposes the codec into separately testable stages:
 
 ```text
 src/jpg_compress/
-├── cli/          # argument parsing, orchestration and composition root
-├── codecs/       # external adapters, custom codec loop and traversal
-├── predictors/   # predictor interfaces and implementations
-├── entropy/      # facade, mapper, context model, backends
-├── format/       # versioned .mjc container and artifact metadata validation
-└── utils/        # image conversion, causal helpers, external process helpers
+├── cli/          # argument parsing, file workflows, benchmark orchestration and composition root
+├── codecs/       # external adapters, custom benchmark adapter and codec loop
+├── predictors/   # predictor interfaces, registry, shared features and implementations
+├── entropy/      # facade, mapper, context model and backends
+├── format/       # versioned .mjc container validation and serialization
+├── utils/        # image conversion, causal helpers, fixed-point and process helpers
+├── contracts.py  # wire-contract enums and strict edge schemas
+└── models.py     # model artifact metadata helpers
 ```
 
 **Boundary rules:**

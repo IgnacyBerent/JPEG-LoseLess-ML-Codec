@@ -1,4 +1,4 @@
-"""Registry of pixel predictors."""
+"""Predictor interfaces, registry and LOCO-I exports."""
 
 from jpg_compress.predictors.base import Predictor, PredictorFactory
 from jpg_compress.predictors.registry import (

@@ -1,4 +1,4 @@
-"""JPEG-LS baseline."""
+"""JPEG-LS baseline encoder."""
 
 from pathlib import Path
 

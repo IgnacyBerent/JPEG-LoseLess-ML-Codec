@@ -1,4 +1,4 @@
-"""Registry of external and own codecs compared in the benchmark."""
+"""Registry of external and custom benchmark codecs."""
 
 from jpg_compress.codecs.base import CodecFn
 from jpg_compress.codecs.jpeg import encode_jpg_q95, encode_ljpeg

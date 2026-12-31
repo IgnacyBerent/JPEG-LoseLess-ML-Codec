@@ -1,13 +1,9 @@
-"""Thin custom-codec benchmark adapter without CLI or container orchestration.
+"""Thin custom-codec benchmark adapter at the codec boundary.
 
-Implements the codec-boundary adapter contract under C-ADR-0001, C-ADR-0002,
-C-ADR-0003, C-ADR-0004, C-ADR-0006, C-ADR-0008, E-ADR-0001, E-ADR-0004,
-P-ADR-0001 and P-ADR-0005. This module never constructs concrete components,
-imports the CLI layer, prepares codecs or performs file workflow orchestration;
-callers inject a prepared ``Codec`` and a container-output writer. The timed
-scope of :func:`encode_custom` is exactly the codec encode stream entry, so
-preparation, verification, model loading, input reading and container writing
-are excluded from benchmark timing.
+Calls an injected prepared ``Codec`` and container writer without importing the
+CLI or doing file workflow orchestration; timing covers only the codec encode
+call (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004, C-ADR-0006, C-ADR-0008,
+E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
 """
 
 import time
@@ -43,19 +39,8 @@ def encode_custom(
 ) -> float:
     """Encode one canonical image with a prepared codec and return encode time.
 
-    Timing covers only ``codec.encode(image)``, including its sequential stream
-    entry/reset and entropy finish. Container serialization/writing and all
-    setup work are outside the timed scope.
-
-    Args:
-        image: Canonical ``(height, width, 3)`` ``uint8`` G -> R -> B image.
-        output_path: Destination container path written by ``write_encoded``.
-        codec: Prepared codec owned by the caller's composition session.
-        write_encoded: Callback that serializes the encoded payload to a
-            container file.
-
-    Returns:
-        Elapsed seconds for the codec encoding call only.
+    Timing covers only ``codec.encode(image)``; ``write_encoded`` runs outside
+    the timed scope.
     """
     start = time.perf_counter()
     encoded = codec.encode(image)

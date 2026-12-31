@@ -1,22 +1,9 @@
 """High-level entropy coder facade composing injected mapper, context and backend.
 
-Implements the codec-boundary ``EntropyCoder`` facade of C-ADR-0001 and the
-component composition, streaming residual contract and coder metadata of
-E-ADR-0004, E-ADR-0001 and E-ADR-0005 under the deterministic integer contract
-of C-ADR-0004, the deterministic metadata/accounting rules of C-ADR-0003 and
-the strict edge schema boundary of C-ADR-0007.
-The facade receives a residual mapper, shared context model and pure entropy
-backend through constructor injection; it never constructs concrete
-collaborators, reads global state, loads models or performs container I/O.
-
-Coder metadata is compact sorted-key UTF-8 JSON with schema version
-``CODER_METADATA_SCHEMA_VERSION`` and exact keys ``schema_version``,
-``context_model_id``, ``context_model_config`` (``context_count``),
-``mapper_id``, ``backend_id``, ``bias_correction``, ``bias_parameters``
-(``rescale_threshold``) and ``backend_metadata`` (canonical base64 of the
-backend's deterministic ``finish`` metadata bytes). Backend metadata/tables are
-preserved verbatim in that section so their size stays part of compressed
-accounting per C-ADR-0003.
+Implements the codec-boundary facade of C-ADR-0001/E-ADR-0004 with deterministic
+coder metadata per C-ADR-0003/C-ADR-0004 for the coders of E-ADR-0001/E-ADR-0005.
+Collaborators are constructor-injected; no concrete construction, global state,
+model loading or container I/O.
 """
 
 import base64
@@ -104,10 +91,8 @@ class _ParsedCoderMetadata:
 class EntropyCoderFacade:
     """High-level injected entropy coder facade.
 
-    Composes one injected residual mapper, shared context model and pure
-    entropy backend. Encoder and decoder share the same context computation,
-    optional causal bias correction and residual mapping; the codec loop owns
-    traversal, reconstruction and writing the current pixel.
+    Encoder and decoder share the same context, optional causal bias correction
+    and residual mapping; the codec loop owns traversal and reconstruction.
     """
 
     def __init__(
@@ -120,14 +105,8 @@ class EntropyCoderFacade:
     ) -> None:
         """Bind and validate injected collaborators and bias configuration.
 
-        Args:
-            mapper: Residual mapper implementing :class:`ResidualMapper`.
-            context_model: Shared causal context model.
-            backend: Pure entropy backend implementing :class:`EntropyBackend`.
-            bias_correction: Optional bias-correction enable flag. ``None``
-                follows the injected context model's configured flag, which is
-                disabled by default; an explicit value must match the context
-                model configuration.
+        ``bias_correction=None`` follows the context model's configured flag; an
+        explicit value must match it.
 
         Raises:
             TypeError: If ``bias_correction`` is neither boolean nor ``None``.
@@ -244,18 +223,11 @@ class EntropyCoderFacade:
     ) -> None:
         """Encode one signed residual using the causal reconstructed buffer.
 
-        Args:
-            residual: Signed residual for the positional subpixel.
-            reconstructed_image: Canonical G -> R -> B reconstructed buffer.
-            channel: Channel index in G -> R -> B order.
-            row: Raster row of the current subpixel.
-            col: Raster column of the current subpixel.
-
         Raises:
             RuntimeError: If no encoder stream is active.
             TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual``, the reconstructed buffer, the cursor,
-                mapper output or symbol range violates the contract.
+            ValueError: If ``residual``, the buffer/cursor, mapper output or
+                symbol range violates the contract.
         """
         if self._mode != _MODE_ENCODING:
             raise RuntimeError("Entropy encoder is not active; call begin_encoder first.")
@@ -343,15 +315,12 @@ class EntropyCoderFacade:
             raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
 
     def finish(self) -> bytes:
-        """Finalize the backend stream and return the encoded payload bytes.
+        """Finalize the backend stream and return encoded payload bytes.
 
-        Returns:
-            The encoded payload bytes. Coder metadata is cached at the same
-            time for :meth:`export_coder_metadata`.
+        Coder metadata is cached for :meth:`export_coder_metadata`.
 
         Raises:
-            RuntimeError: If no encoder stream is active or it was already
-                finalized.
+            RuntimeError: If no encoder stream is active or already finalized.
         """
         if self._mode != _MODE_ENCODING:
             raise RuntimeError(
@@ -365,10 +334,6 @@ class EntropyCoderFacade:
     def export_coder_metadata(self) -> bytes:
         """Return deterministic coder metadata serialized by :meth:`finish`.
 
-        Returns:
-            The serialized coder metadata bytes for the container metadata
-            section.
-
         Raises:
             RuntimeError: If encoding has not been finalized.
         """
@@ -378,11 +343,6 @@ class EntropyCoderFacade:
 
     def start_decoder(self, payload: bytes, coder_metadata: bytes) -> None:
         """Reset decoder state and validate metadata before decoding.
-
-        Args:
-            payload: Encoded payload bytes returned by :meth:`finish`.
-            coder_metadata: Coder metadata bytes returned by
-                :meth:`export_coder_metadata`.
 
         Raises:
             TypeError: If ``payload`` or ``coder_metadata`` is not bytes.
@@ -411,12 +371,6 @@ class EntropyCoderFacade:
         col: int,
     ) -> int:
         """Decode the next signed residual using the causal reconstructed buffer.
-
-        Args:
-            reconstructed_image: Canonical G -> R -> B reconstructed buffer.
-            channel: Channel index in G -> R -> B order.
-            row: Raster row of the current subpixel.
-            col: Raster column of the current subpixel.
 
         Returns:
             The signed residual for the positional subpixel.

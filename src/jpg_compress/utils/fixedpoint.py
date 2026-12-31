@@ -1,26 +1,12 @@
 """Deterministic integer and fixed-point primitives for deployed inference.
 
-Implements the shared deterministic numeric path required by C-ADR-0004 for
-predictors injected under C-ADR-0001 and the selected ML predictors of
-P-ADR-0001 and P-ADR-0006. Encoder batch paths and decoder sequential paths
-must call these helpers so predictions are bit-identical.
-
-No floating-point arithmetic is used or permitted here. Rounding uses
-round-half-away-from-zero: for ``shift > 0``,
-``x >= 0 -> (x + (1 << (shift - 1))) >> shift`` and
-``x < 0 -> -(((-x) + (1 << (shift - 1))) >> shift)``; ``shift == 0`` returns
-``x``. Division by a positive denominator rounds half away from zero with the
-same tie rule.
-
-Signed Q-format values are stored in a signed ``bits``-bit integer
-(default ``int32``) with ``fractional_bits`` binary fractional bits; values
-that do not fit the signed width saturate to the minimum or maximum representable
-value. NumPy array paths compute in ``int64`` and require input values,
-left-shifts, right-shift offsets and intermediate sums to remain within signed
-``int64`` unless a narrower/in-range precondition is documented on the helper.
-Scalar Python ``int`` paths are exact with arbitrary precision, and bounded
-saturation or ``OverflowError`` checks apply where an explicit width is
-required.
+Implements the integer-only path of C-ADR-0004 for predictors injected under
+C-ADR-0001 and the selected ML predictors (P-ADR-0001, P-ADR-0006); encoder
+batch and decoder sequential paths call these helpers for bit-identical results.
+No floating-point arithmetic is permitted. Array paths compute in signed
+``int64`` and reject non-integer dtypes (``TypeError``), invalid shifts/bounds
+(``ValueError``) and values or bounds outside ``int64`` (``OverflowError``).
+Scalar Python ``int`` paths are exact unless a width or saturation is requested.
 """
 
 from collections.abc import Sequence
@@ -45,17 +31,9 @@ def clamp_integer[T: int | np.ndarray](
 ) -> T:
     """Clamp an integer scalar or integer NumPy array to ``[lower, upper]``.
 
-    Args:
-        value: Integer scalar or integer-dtype NumPy array.
-        lower: Inclusive lower bound.
-        upper: Inclusive upper bound.
-
-    Returns:
-        The clamped integer scalar, or an ``int64`` array when ``value`` is an
-        array.
+    Returns an ``int64`` array when ``value`` is an array.
 
     Raises:
-        TypeError: If an array input does not have an integer dtype.
         ValueError: If ``lower > upper``.
         OverflowError: If array bounds do not fit in signed ``int64``.
     """
@@ -69,21 +47,12 @@ def clamp_integer[T: int | np.ndarray](
 def round_rshift[T: int | np.ndarray](value: T, shift: int) -> T:
     """Round a right-shift by ``shift`` bits half away from zero.
 
-    This is the single shared rounding rule of C-ADR-0004. For ``shift > 0``,
-    non-negative values use ``(x + (1 << (shift - 1))) >> shift`` and negative
-    values use ``-(((-x) + (1 << (shift - 1))) >> shift)``. Exact half ties
-    round away from zero; ``shift == 0`` returns ``value`` unchanged.
-
-    Args:
-        value: Integer scalar or integer-dtype NumPy array to round.
-        shift: Number of bits to shift; must be non-negative.
-
-    Returns:
-        The rounded integer scalar, or an ``int64`` array when ``value`` is an
-        array.
+    This is the canonical round-half-away-from-zero tie rule of C-ADR-0004;
+    exact half ties round away from zero and ``shift == 0`` returns ``value``
+    unchanged. Use :func:`round_div` for general integer division with the same
+    tie rule.
 
     Raises:
-        TypeError: If an array input does not have an integer dtype.
         ValueError: If ``shift`` is negative.
         OverflowError: If an array input uses ``shift >= 63`` or intermediate
             values leave signed ``int64``.
@@ -95,18 +64,10 @@ def round_rshift[T: int | np.ndarray](value: T, shift: int) -> T:
 
 
 def round_div(numerator: int, denominator: int) -> int:
-    """Divide integers rounding exact half ties away from zero.
+    """Divide integers, rounding exact half ties away from zero.
 
-    Uses the same round-half-away-from-zero rule as :func:`round_rshift`. For
-    power-of-two denominators ``denominator == 1 << shift`` the result equals
-    ``round_rshift(numerator, shift)``.
-
-    Args:
-        numerator: Signed integer dividend.
-        denominator: Positive integer divisor.
-
-    Returns:
-        The rounded integer quotient.
+    Uses the tie rule of :func:`round_rshift` (C-ADR-0004); for ``denominator ==
+    1 << shift`` the result equals ``round_rshift(numerator, shift)``.
 
     Raises:
         ValueError: If ``denominator`` is not positive.
@@ -121,22 +82,12 @@ def round_div(numerator: int, denominator: int) -> int:
 def saturate_signed[T: int | np.ndarray](value: T, bits: int) -> T:
     """Saturate an integer scalar or array to a signed ``bits``-bit range.
 
-    The representable range is ``[-(1 << (bits - 1)), (1 << (bits - 1)) - 1]``.
-    Values below or above the range clamp to the corresponding endpoint.
-
-    Args:
-        value: Integer scalar or integer-dtype NumPy array.
-        bits: Positive signed storage width in bits; array inputs require
-            ``bits <= 64``.
-
-    Returns:
-        The saturated integer scalar, or an ``int64`` array when ``value`` is
-        an array.
+    Returns an ``int64`` array when ``value`` is an array; array inputs require
+    ``bits <= 64``.
 
     Raises:
-        TypeError: If an array input does not have an integer dtype.
         ValueError: If ``bits`` is not positive.
-        OverflowError: If an array input requires bounds outside ``int64``.
+        OverflowError: If array bounds do not fit in signed ``int64``.
     """
     minimum, maximum = _signed_bounds(bits)
     if isinstance(value, np.ndarray):
@@ -149,18 +100,7 @@ def saturate_signed[T: int | np.ndarray](value: T, bits: int) -> T:
 
 
 def saturate_int32[T: int | np.ndarray](value: T) -> T:
-    """Saturate an integer scalar or array to signed ``int32`` storage bounds.
-
-    Args:
-        value: Integer scalar or integer-dtype NumPy array.
-
-    Returns:
-        The saturated integer scalar, or an ``int64`` array when ``value`` is
-        an array.
-
-    Raises:
-        TypeError: If an array input does not have an integer dtype.
-    """
+    """Saturate an integer scalar or array to signed ``int32`` storage bounds."""
     if isinstance(value, np.ndarray):
         return cast(T, _clamp_array(value, INT32_MIN, INT32_MAX))
     return cast(T, _clamp_scalar(value, INT32_MIN, INT32_MAX))
@@ -172,28 +112,12 @@ def quantize_q[T: int | np.ndarray](
     *,
     bits: int = 32,
 ) -> T:
-    """Quantize an integer value into signed Q-format fixed point.
+    """Quantize whole-unit integer values into signed Q-format fixed point.
 
-    The stored value is ``value << fractional_bits`` saturated to the signed
-    ``bits``-bit range (default ``int32``). Because the input is an integer
-    value in whole units, scaling is an exact left shift with no rounding;
-    saturation is the only lossy step.
-
-    Args:
-        value: Integer scalar or integer-dtype NumPy array of whole units.
-        fractional_bits: Number of binary fractional bits; requires
-            ``0 <= fractional_bits < bits``.
-        bits: Signed storage width in bits; array inputs require ``bits <= 64``.
-
-    Returns:
-        The quantized signed fixed-point integer scalar, or an ``int64`` array
-        when ``value`` is an array.
-
-    Raises:
-        TypeError: If an array input does not have an integer dtype.
-        ValueError: If ``bits`` is not positive or ``fractional_bits`` is
-            outside ``[0, bits)``.
-        OverflowError: If an array shift/value exceeds signed ``int64``.
+    Scaling by ``fractional_bits`` is an exact left shift; saturation to
+    ``bits`` (default 32) is the only lossy step. Requires
+    ``0 <= fractional_bits < bits``; array inputs also require ``bits <= 64``
+    and ``fractional_bits <= 62``.
     """
     _validate_q_format(fractional_bits, bits)
     if isinstance(value, np.ndarray):
@@ -215,24 +139,12 @@ def quantize_rational_q(
 ) -> int:
     """Quantize a rational value into signed Q-format fixed point.
 
-    Computes ``round_half_away(numerator * (1 << fractional_bits) /
-    denominator)`` using exact integer arithmetic, then saturates to the signed
-    ``bits``-bit range. This is the deterministic no-float bridge for training
-    code that holds rational values.
-
-    Args:
-        numerator: Signed integer numerator of the real value.
-        denominator: Positive integer denominator of the real value.
-        fractional_bits: Number of binary fractional bits; requires
-            ``0 <= fractional_bits < bits``.
-        bits: Signed storage width in bits; defaults to ``32`` (``int32``).
-
-    Returns:
-        The saturated signed fixed-point integer.
+    Computes the rounded-scaled ratio with exact integer arithmetic, then
+    saturates to the signed ``bits``-bit range (C-ADR-0004).
 
     Raises:
-        ValueError: If ``bits`` is not positive, ``fractional_bits`` is outside
-            ``[0, bits)`` or ``denominator`` is not positive.
+        ValueError: If ``bits``/``fractional_bits`` is invalid or ``denominator``
+            is not positive.
     """
     _validate_q_format(fractional_bits, bits)
     if denominator <= 0:
@@ -244,25 +156,7 @@ def quantize_rational_q(
 
 
 def dequantize_q[T: int | np.ndarray](value: T, fractional_bits: int) -> T:
-    """Dequantize a signed Q-format value to a rounded integer.
-
-    Applies :func:`round_rshift` with ``shift = fractional_bits``, so exact
-    half ties round away from zero.
-
-    Args:
-        value: Signed fixed-point integer scalar or integer-dtype NumPy array.
-        fractional_bits: Number of binary fractional bits; must be non-negative.
-
-    Returns:
-        The rounded integer scalar, or an ``int64`` array when ``value`` is an
-        array.
-
-    Raises:
-        TypeError: If an array input does not have an integer dtype.
-        ValueError: If ``fractional_bits`` is negative.
-        OverflowError: If an array input uses ``fractional_bits >= 63`` or
-            intermediate values leave signed ``int64``.
-    """
+    """Dequantize a signed Q-format value via :func:`round_rshift`."""
     _validate_shift(fractional_bits)
     if isinstance(value, np.ndarray):
         return cast(T, _round_rshift_array(value, fractional_bits))
@@ -273,24 +167,13 @@ def dot_product_int64(
     left: Sequence[int] | np.ndarray,
     right: Sequence[int] | np.ndarray,
 ) -> int:
-    """Accumulate a 1-D integer dot product into a signed ``int64`` result.
+    """Accumulate a 1-D integer dot product exactly into a signed ``int64`` int.
 
-    Products and the accumulated total are computed exactly with Python
-    integers and then checked against the signed ``int64`` range, so no
-    intermediate overflow can occur. Callers requiring a different width must
-    keep operands or transform the result explicitly.
-
-    Args:
-        left: First 1-D integer vector.
-        right: Second 1-D integer vector of equal length.
-
-    Returns:
-        The exact dot product as a Python ``int`` within signed ``int64``.
+    Products and sums use Python integers, so no intermediate overflow occurs.
 
     Raises:
-        TypeError: If a NumPy vector does not have an integer dtype.
         ValueError: If either input is not 1-D or lengths differ.
-        OverflowError: If the accumulated total leaves signed ``int64``.
+        OverflowError: If the final total leaves signed ``int64``.
     """
     left_values = _as_int_vector(left, "left")
     right_values = _as_int_vector(right, "right")
@@ -313,21 +196,11 @@ def dot_product_int64_batch(
 ) -> np.ndarray:
     """Accumulate batched dot products along the last axis in ``int64``.
 
-    The final axis of ``left`` is contracted with 1-D ``right`` and every other
-    axis is preserved. Arithmetic uses explicit signed ``int64`` accumulation.
-    The result is exact when every product and partial sum fits signed
-    ``int64``; callers must enforce that overflow precondition, matching the
-    documented fixed-point operand bounds of the predictor ADRs.
-
-    Args:
-        left: Integer array with at least two dimensions ``(..., features)``.
-        right: 1-D integer vector of length ``left.shape[-1]``.
-
-    Returns:
-        An ``int64`` array with shape ``left.shape[:-1]``.
+    The final axis of ``left`` contracts with 1-D ``right``; other axes are
+    preserved. Callers must enforce that every product and partial sum fits
+    signed ``int64``; this helper does not check overflow.
 
     Raises:
-        TypeError: If ``left`` does not have an integer dtype.
         ValueError: If ``left`` has fewer than two dimensions, ``right`` is not
             1-D or its length does not match ``left.shape[-1]``.
     """
@@ -357,25 +230,12 @@ def finalize_prediction[T: int | np.ndarray](
 ) -> T:
     """Finalize a prediction with the shared C-ADR-0004 clamp rule.
 
-    Implements ``clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)``,
-    where ``round_integer`` is :func:`round_rshift` with ``shift``. Use
-    ``shift = 0`` for an already-integral prediction and the fixed-point
-    fractional width for quantized corrections.
-
-    Args:
-        prediction: Candidate integer prediction scalar or integer NumPy array.
-        bit_depth: Positive declared image bit depth.
-        shift: Non-negative fixed-point fractional bits to round away.
-
-    Returns:
-        The clamped integer prediction scalar, or an ``int64`` array when
-        ``prediction`` is an array.
+    Applies :func:`round_rshift` with ``shift`` then clamps to
+    ``[0, (1 << bit_depth) - 1]``; ``shift = 0`` for integral predictions.
 
     Raises:
-        TypeError: If an array input does not have an integer dtype.
         ValueError: If ``bit_depth`` is not positive or ``shift`` is negative.
-        OverflowError: If an array input's rounded bounds or intermediates do
-            not fit in signed ``int64``.
+        OverflowError: If array rounding leaves signed ``int64``.
     """
     if bit_depth <= 0:
         raise ValueError(f"Bit depth must be positive; got {bit_depth}.")
@@ -404,19 +264,7 @@ def residual(
     actual: int | np.ndarray,
     predicted: int | np.ndarray,
 ) -> int | np.ndarray:
-    """Return the shared signed residual ``actual - predicted``.
-
-    Args:
-        actual: Reconstructed or source sample value scalar or NumPy array.
-        predicted: Finalized clamped prediction scalar or NumPy array.
-
-    Returns:
-        The signed integer residual scalar, or an ``int64`` array when either
-        input is an array.
-
-    Raises:
-        TypeError: If an array input does not have an integer dtype.
-    """
+    """Return the shared signed residual ``actual - predicted``."""
     if isinstance(actual, np.ndarray) or isinstance(predicted, np.ndarray):
         difference = _integer_array(actual, "actual") - _integer_array(predicted, "predicted")
         return np.asarray(difference, dtype=np.int64)
