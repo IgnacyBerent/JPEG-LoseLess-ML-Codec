@@ -9,6 +9,7 @@ MAPPERS_MODULE = SRC / "entropy" / "mappers.py"
 CONTEXT_MODULE = SRC / "entropy" / "context.py"
 BASE_MODULE = SRC / "entropy" / "base.py"
 GOLOMB_RICE_MODULE = SRC / "entropy" / "golomb_rice.py"
+FACADE_MODULE = SRC / "entropy" / "facade.py"
 
 EXPECTED_MAPPER_IDS = {
     "ZIGZAG_MAPPER_ID": "zigzag",
@@ -36,13 +37,33 @@ GOVERNING_ADRS = {
         GOLOMB_RICE_MODULE,
         ("E-ADR-0001", "E-ADR-0004", "E-ADR-0005"),
     ),
+    "facade": (
+        FACADE_MODULE,
+        (
+            "C-ADR-0001",
+            "C-ADR-0003",
+            "C-ADR-0004",
+            "E-ADR-0001",
+            "E-ADR-0004",
+            "E-ADR-0005",
+        ),
+    ),
 }
 MODULE_PATHS = {
     "base": BASE_MODULE,
     "mappers": MAPPERS_MODULE,
     "context": CONTEXT_MODULE,
     "golomb_rice": GOLOMB_RICE_MODULE,
+    "facade": FACADE_MODULE,
 }
+CONCRETE_COMPONENT_CLASSES = frozenset(
+    {
+        "ContextModel",
+        "GolombRiceBackend",
+        "ZigzagMapper",
+        "HybridTokenMapper",
+    }
+)
 FORBIDDEN_IMPORT_ROOTS = frozenset({"predictors", "codecs", "cli", "benchmark"})
 REQUIRED_CAUSAL_HELPERS = frozenset({"extract_causal_neighborhood", "extract_causal_plane"})
 FLOAT_NAMES = frozenset(
@@ -105,6 +126,24 @@ def _imported_names_from(tree: ast.AST, module_name: str) -> set[str]:
         if isinstance(node, ast.ImportFrom) and node.module == module_name:
             names.update(alias.name for alias in node.names)
     return names
+
+
+def _concrete_construction_violations(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name):
+            name = func.id
+        elif isinstance(func, ast.Attribute):
+            name = func.attr
+        else:
+            continue
+        if name in CONCRETE_COMPONENT_CLASSES or name.endswith(("Backend", "Mapper")):
+            violations.append(f"{path.name}:{node.lineno}: constructs concrete component {name}")
+    return violations
 
 
 def _float_computation_violations(path: Path) -> list[str]:
@@ -210,3 +249,8 @@ def test_context_model_uses_shared_utils_causal_helpers() -> None:
 )
 def test_entropy_modules_contain_no_float_computation(module_name: str) -> None:
     assert _float_computation_violations(MODULE_PATHS[module_name]) == []
+
+
+@pytest.mark.static
+def test_facade_does_not_construct_concrete_components_or_backends() -> None:
+    assert _concrete_construction_violations(FACADE_MODULE) == []

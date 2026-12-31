@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0007](T-0007-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation |
-| [T-0007-T](T-0007-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests |
 | [T-0008](T-0008-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation |
 | [T-0008-T](T-0008-T-container-format-v2.md) | Tests for container v2 format and strict validation | tests |
 | [T-0009](T-0009-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation |
