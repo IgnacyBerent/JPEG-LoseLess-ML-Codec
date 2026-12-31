@@ -1,16 +1,20 @@
 """MED/LOCO-I baseline prediction over shared causal neighborhoods.
 
 Implements the classical LOCO-I median-edge (MED) baseline and its strictly
-causal integer prediction contract for C-ADR-0002, C-ADR-0004, P-ADR-0001 and
-P-ADR-0006. Neighbors and boundary handling come exclusively from the shared
-causal helper in ``jpg_compress.utils.pixels``; final predictions are clamped to
-``[0, (1 << bit_depth) - 1]`` and residuals are ``actual - predicted``.
+causal integer prediction contract for C-ADR-0001, C-ADR-0002, C-ADR-0004,
+P-ADR-0001, P-ADR-0005 and P-ADR-0006. Neighbors and boundary handling come
+exclusively from the shared causal helper in ``jpg_compress.utils.pixels``;
+final predictions use the shared C-ADR-0004 clamp helper and residuals are
+``actual - predicted``. The concrete ``LocoIPredictor`` implements the injected
+codec-boundary protocol under stable ID ``loco_i`` with no model bundle.
 """
 
 from typing import Final
 
 import numpy as np
 
+from jpg_compress.predictors.registry import LOCO_I_ID
+from jpg_compress.utils.fixedpoint import finalize_prediction, residual as shared_residual
 from jpg_compress.utils.pixels import (
     DEFAULT_BIT_DEPTH,
     LEFT,
@@ -24,6 +28,8 @@ from jpg_compress.utils.pixels import (
     validate_bit_depth,
 )
 
+PREDICTOR_ID: Final = LOCO_I_ID
+
 MED_OFFSETS: Final[tuple[SpatialOffset, ...]] = (
     LEFT,
     NORTH,
@@ -33,8 +39,55 @@ MED_OFFSETS: Final[tuple[SpatialOffset, ...]] = (
 """Standard MED neighbors: left ``a``, north ``b``, north-west ``c`` and north-east ``d``."""
 
 
+class LocoIPredictor:
+    """Concrete MED/LOCO-I predictor implementing the codec protocol.
+
+    Satisfies the injected ``Predictor`` protocol under stable wire ID
+    ``loco_i`` and requires no model bundle.
+    """
+
+    predictor_id: Final = PREDICTOR_ID
+
+    def predict(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> int:
+        """Predict one subpixel at ``cursor`` using only causal MED neighbors."""
+        return predict_pixel(buffer, cursor, bit_depth=bit_depth)
+
+    def predict_channel(
+        self,
+        buffer: np.ndarray,
+        channel: int,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> np.ndarray:
+        """Predict every subpixel of one channel plane in batch."""
+        return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
+
+
+def create_loco_i_predictor(*, bundle: object | None = None) -> LocoIPredictor:
+    """Construct the model-free LOCO-I/MED predictor.
+
+    Args:
+        bundle: Must be ``None`` because ``loco_i`` requires no model bundle.
+
+    Returns:
+        A new stateless ``LocoIPredictor`` instance.
+
+    Raises:
+        ValueError: If a model bundle is supplied.
+    """
+    if bundle is not None:
+        raise ValueError("Predictor 'loco_i' does not use a model bundle.")
+    return LocoIPredictor()
+
+
 def residual(actual: int, predicted: int) -> int:
-    """Return the signed residual defined as ``actual - predicted``.
+    """Return the shared signed residual defined as ``actual - predicted``.
 
     Args:
         actual: Reconstructed or source sample value.
@@ -43,7 +96,7 @@ def residual(actual: int, predicted: int) -> int:
     Returns:
         The signed integer residual ``actual - predicted``.
     """
-    return actual - predicted
+    return shared_residual(actual, predicted)
 
 
 def med_predict(
@@ -81,7 +134,7 @@ def med_predict(
         prediction = max_ab
     else:
         prediction = left + north - north_west
-    return min(max(prediction, 0), (1 << bit_depth) - 1)
+    return finalize_prediction(prediction, bit_depth=bit_depth)
 
 
 def predict_pixel(
@@ -138,6 +191,15 @@ def predict_channel(
     Raises:
         ValueError: If the buffer, channel or bit depth violates the contract.
     """
+    return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
+
+
+def _predict_channel_plane(
+    buffer: np.ndarray,
+    channel: int,
+    *,
+    bit_depth: int,
+) -> np.ndarray:
     neighbors = extract_causal_plane(
         buffer,
         channel,
@@ -164,5 +226,4 @@ def _med_plane(
         min_ab,
         np.where(north_west <= min_ab, max_ab, left + north - north_west),
     )
-    max_value = (1 << bit_depth) - 1
-    return np.asarray(np.clip(prediction, 0, max_value), dtype=np.int64)
+    return finalize_prediction(prediction, bit_depth=bit_depth)
