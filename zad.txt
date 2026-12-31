@@ -1,0 +1,18 @@
+Po zapoznaniu się z metodą bezstratnej kompresji JPEG:
+
+  https://en.wikipedia.org/wiki/Lossless_JPEG
+  https://en.wikipedia.org/wiki/Lossless_JPEG#JPEG_LS
+
+Należy zaproponować i przetestować kilka bardziej wyrafinowanych metod predykcji wartości pikseli niż w algorytmie LOCO-I stosowanym m.in. w JPEG-LS 
+(w tym muszą być co najmniej trzy różnego typu metody uczenia maszynowego). 
+
+Do predykcji można np. użyć deep learning, zastosować większe sąsiedztwo, wykorzystać informacje o innych kolorach (jeżeli obrazy nie są monochromatyczne).
+
+Proszę zaproponować sposób zapisu części całkowitych różnic miedzy prognozowanymi i rzeczywistymi wartościami pikseli, tak aby rozmiar pliku był jak najmniejszy 
+(jeżeli model predykcji będzie działałpoprawnie, to większość różnic będzie równa zero bądź będzie miała niewielkie wartości). 
+
+Należy porównać uzyskany współczynnik kompresji z PNG, JPG i bezstratnym JPEG.
+
+Działanie własnych metod nie należy testować na innych obrazach, które nie zostały wykorzystane do treningu utworzonych modeli. 
+
+Proszę utworzyć plik pythona uruchamiany z linii komend umożliwiający kompresję i dekompresje obrazu z pomocą wymyślonych metod predykcji.

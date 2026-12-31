@@ -1,0 +1,73 @@
+target-version = "py314"
+line-length = 100
+
+[lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # isort
+  "N",    # pep8-naming
+  "UP",   # pyupgrade
+  "B",    # flake8-bugbear
+  "C4",   # flake8-comprehensions
+  "SIM",  # flake8-simplify
+  "PERF", # perflint
+  "PIE",  # flake8-pie
+  "RUF",  # Ruff-specific rules
+  "S",    # flake8-bandit
+  "BLE",  # flake8-blind-except
+  "G",    # flake8-logging-format
+  "T20",  # flake8-print
+  "RET",  # flake8-return
+  "TRY",  # tryceratops
+  "PT",   # flake8-pytest-style
+  "ERA",  # eradicate
+  "PL",   # Pylint
+  "A",    # flake8-builtins
+  "ARG",  # flake8-unused-arguments
+  "DTZ",  # flake8-datetimez
+  "EXE",  # flake8-executable
+  "FBT",  # flake8-boolean-trap
+  "ICN",  # flake8-import-conventions
+  "INP",  # flake8-no-pep420
+  "ISC",  # flake8-implicit-str-concat
+  "NPY",  # NumPy-specific rules
+  "PD",   # pandas-vet
+  "PTH",  # flake8-use-pathlib
+  "RSE",  # flake8-raise
+  "SLF",  # flake8-self
+  "T10",  # flake8-debugger
+  "TID",  # flake8-tidy-imports
+]
+
+ignore = [
+  "E501",   # Line length is handled by the formatter
+  "RUF012", # Mutable class attributes
+  "TRY003", # Keep concise exception messages inline
+]
+
+[lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"src/jpg_compress/cli/**/*.py" = ["T201"]
+"src/jpg_compress/benchmark/**/*.py" = ["T201"]
+"src/jpg_compress/utils/process.py" = ["T201"]
+"tests/**/*" = ["S101", "S105", "S106", "PLR2004", "INP001"]
+
+[lint.isort]
+combine-as-imports = true
+known-first-party = ["jpg_compress"]
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.mccabe]
+max-complexity = 15
+
+[lint.pylint]
+max-args = 7
+
+[format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
