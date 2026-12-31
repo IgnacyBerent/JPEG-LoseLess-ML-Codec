@@ -5,8 +5,10 @@ import tempfile
 from pathlib import Path
 
 import pandas as pd
+from pydantic import ValidationError
 
 from jpg_compress.codecs import BENCHMARK_CODECS, OWN_CODECS
+from jpg_compress.contracts import BenchmarkRequest, format_validation_error
 from jpg_compress.utils.images import get_png_dimensions, png_to_ppm
 from jpg_compress.utils.process import check_dependencies
 
@@ -47,6 +49,12 @@ def benchmark_image(png_path: Path, tmp_dir: Path) -> list[dict[str, object]]:
 
 
 def run_benchmark(folder: Path, out: Path, *, limit: int | None = None) -> pd.DataFrame:
+    try:
+        request = BenchmarkRequest(folder=folder, out=out, limit=limit)
+    except ValidationError as exc:
+        print(f"Invalid benchmark request: {format_validation_error(exc)}", file=sys.stderr)
+        sys.exit(1)
+    folder, out, limit = request.folder, request.out, request.limit
     check_dependencies()
 
     png_files = sorted(folder.glob("*.png"))
@@ -55,9 +63,6 @@ def run_benchmark(folder: Path, out: Path, *, limit: int | None = None) -> pd.Da
         sys.exit(1)
 
     if limit is not None:
-        if limit <= 0:
-            print(f"Limit must be greater than 0, got {limit}.", file=sys.stderr)
-            sys.exit(1)
         if limit > len(png_files):
             print(
                 f"Limit {limit} exceeds the number of PNG files ({len(png_files)}) in {folder}.",

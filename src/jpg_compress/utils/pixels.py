@@ -1,7 +1,8 @@
 """Canonical pixel buffers, causal traversal and shared neighborhood extraction.
 
 Implements the traversal, channel-order, causality and deterministic fallback
-contracts of C-ADR-0002 and C-ADR-0004.
+contracts of C-ADR-0002 and C-ADR-0004, and the trusted validated image
+contract at the codec boundary of C-ADR-0007.
 
 Canonical buffers are ``(height, width, 3)`` NumPy arrays whose last axis is in
 progressive G -> R -> B order (index 0 G, 1 R, 2 B). RGB conversion at the I/O
@@ -17,7 +18,8 @@ in-bounds previous-channel coordinates always return that channel's sample.
 """
 
 from collections.abc import Iterator, Sequence
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Self
 
 import numpy as np
 
@@ -54,6 +56,73 @@ _CANONICAL_DIMENSIONS: Final = 3
 _CURSOR_LENGTH: Final = 3
 _SPATIAL_OFFSET_LENGTH: Final = 2
 _CHANNEL_OFFSET_LENGTH: Final = 3
+
+
+@dataclass(frozen=True)
+class ImageSpec:
+    """Validated image dimensions, bit depth and sample-range contract.
+
+    Created once at the public codec boundary from a canonical buffer or from
+    validated container dimensions; internal traversal code can reuse the
+    trusted values without re-deriving shape or sample bounds.
+    """
+
+    width: int
+    height: int
+    channels: int = CHANNEL_COUNT
+    bit_depth: int = DEFAULT_BIT_DEPTH
+
+    def __post_init__(self) -> None:
+        if self.channels != CHANNEL_COUNT:
+            raise ValueError(
+                f"Image must have {CHANNEL_COUNT} channels in G -> R -> B order; "
+                f"got {self.channels}."
+            )
+        if self.width <= 0 or self.height <= 0:
+            raise ValueError(
+                f"Image dimensions must be positive; got ({self.height}, {self.width})."
+            )
+        validate_bit_depth(self.bit_depth)
+
+    @property
+    def max_sample(self) -> int:
+        """Return the inclusive maximum sample ``(1 << bit_depth) - 1``."""
+        return (1 << self.bit_depth) - 1
+
+    @property
+    def fallback(self) -> int:
+        """Return the fixed out-of-bounds sample ``1 << (bit_depth - 1)``."""
+        return boundary_fallback(self.bit_depth)
+
+    @classmethod
+    def from_buffer(
+        cls,
+        buffer: np.ndarray,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> Self:
+        """Validate one canonical buffer and derive its trusted image spec."""
+        validate_canonical_buffer(buffer, bit_depth=bit_depth)
+        return cls(
+            width=int(buffer.shape[1]),
+            height=int(buffer.shape[0]),
+            bit_depth=bit_depth,
+        )
+
+    @classmethod
+    def from_dimensions(
+        cls,
+        height: int,
+        width: int,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> Self:
+        """Validate dimensions and bit depth into a trusted image spec."""
+        return cls(width=width, height=height, bit_depth=bit_depth)
+
+    def allocate_buffer(self) -> np.ndarray:
+        """Return a zeroed canonical ``(height, width, 3)`` uint8 buffer."""
+        return np.zeros((self.height, self.width, self.channels), dtype=np.uint8)
 
 
 def validate_bit_depth(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:

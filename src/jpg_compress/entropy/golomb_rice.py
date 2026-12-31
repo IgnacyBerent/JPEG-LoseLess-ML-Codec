@@ -2,11 +2,11 @@
 
 Implements the pure ``EntropyBackend`` symbol-coder boundary of E-ADR-0004 and
 the adaptive Golomb-Rice benchmark baseline selected by E-ADR-0001 and
-E-ADR-0005 under the integer-only deterministic contract of C-ADR-0004. The
-backend consumes mapped non-negative symbols and context IDs only; it never
-reads pixels, computes contexts or performs residual mapping. Component IDs
-and coder metadata follow the stable deterministic serialization rules of
-C-ADR-0003.
+E-ADR-0005 under the integer-only deterministic contract of C-ADR-0004 and the
+strict edge schema boundary of C-ADR-0007. The backend consumes mapped
+non-negative symbols and context IDs only; it never reads pixels, computes
+contexts or performs residual mapping. Component IDs and coder metadata follow
+the stable deterministic serialization rules of C-ADR-0003.
 
 Per context the encoder and decoder maintain ``A[ctx]`` and ``N[ctx]``
 initialized to ``1``. Before coding each symbol both sides derive ``k`` as the
@@ -21,6 +21,10 @@ import json
 from numbers import Integral
 from typing import Final
 
+from pydantic import ValidationError
+
+from jpg_compress.contracts import GolombRiceMetadataSchema, format_validation_error
+
 GOLOMB_RICE_BACKEND_ID: Final = "golomb_rice"
 GOLOMB_RICE_MAPPER_ID: Final = "zigzag"
 METADATA_VERSION: Final = 1
@@ -32,9 +36,6 @@ _MODE_IDLE: Final = "idle"
 _MODE_ENCODING: Final = "encoding"
 _MODE_FINISHED: Final = "finished"
 _MODE_DECODING: Final = "decoding"
-_METADATA_KEYS: Final = frozenset(
-    {"version", "backend_id", "mapper_id", "context_count", "alphabet_size"}
-)
 
 
 class GolombRiceBackend:
@@ -323,40 +324,13 @@ def _parse_metadata(coder_metadata: bytes) -> tuple[int, int]:
         raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
             "Invalid Golomb-Rice coder metadata: expected a JSON object."
         )
-    keys = set(decoded)
-    if keys != _METADATA_KEYS:
-        missing = sorted(_METADATA_KEYS - keys)
-        unexpected = sorted(keys - _METADATA_KEYS)
+    try:
+        schema = GolombRiceMetadataSchema.model_validate(decoded)
+    except ValidationError as exc:
         raise ValueError(
-            f"Invalid Golomb-Rice coder metadata keys: missing={missing}, unexpected={unexpected}."
-        )
-    if not _is_plain_int(decoded["version"]) or decoded["version"] != METADATA_VERSION:
-        raise ValueError(
-            f"Unsupported Golomb-Rice metadata version: {decoded['version']!r}; "
-            f"expected {METADATA_VERSION}."
-        )
-    if decoded["backend_id"] != GOLOMB_RICE_BACKEND_ID:
-        raise ValueError(f"Golomb-Rice metadata backend_id mismatch: {decoded['backend_id']!r}.")
-    if decoded["mapper_id"] != GOLOMB_RICE_MAPPER_ID:
-        raise ValueError(f"Golomb-Rice metadata mapper_id mismatch: {decoded['mapper_id']!r}.")
-    context_count = _metadata_positive_int(decoded["context_count"], "context_count")
-    alphabet_size = _metadata_positive_int(decoded["alphabet_size"], "alphabet_size")
-    return context_count, alphabet_size
-
-
-def _metadata_positive_int(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
-            f"Golomb-Rice metadata {name} must be a positive integer; got {value!r}."
-        )
-    integer = int(value)
-    if integer < 1:
-        raise ValueError(f"Golomb-Rice metadata {name} must be a positive integer; got {integer}.")
-    return integer
-
-
-def _is_plain_int(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, Integral)
+            f"Invalid Golomb-Rice coder metadata: {format_validation_error(exc)}"
+        ) from exc
+    return schema.context_count, schema.alphabet_size
 
 
 def _require_integer(value: object, name: str) -> int:

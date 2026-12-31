@@ -21,6 +21,7 @@ file under a category folder with category-prefixed numbering.
 | [C-ADR-0004](core/C0004-determinism-and-quantized-inference.md) | [Determinism and quantized inference](core/C0004-determinism-and-quantized-inference.md)                     |
 | [C-ADR-0005](core/C0005-training-evaluation-and-benchmark-protocol.md) | [Training, evaluation and benchmark protocol](core/C0005-training-evaluation-and-benchmark-protocol.md)      |
 | [C-ADR-0006](core/C0006-ml-libraries-and-model-serialization.md) | [ML libraries and model serialization](core/C0006-ml-libraries-and-model-serialization.md)                   |
+| [C-ADR-0007](core/C0007-edge-validation-and-trusted-contracts.md) | [Edge validation boundaries and trusted contracts](core/C0007-edge-validation-and-trusted-contracts.md) |
 
 ### Entropy
 

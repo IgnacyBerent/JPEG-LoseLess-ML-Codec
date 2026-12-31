@@ -3,7 +3,8 @@
 Implements the codec-boundary ``EntropyCoder`` facade of C-ADR-0001 and the
 component composition, streaming residual contract and coder metadata of
 E-ADR-0004, E-ADR-0001 and E-ADR-0005 under the deterministic integer contract
-of C-ADR-0004 and the deterministic metadata/accounting rules of C-ADR-0003.
+of C-ADR-0004, the deterministic metadata/accounting rules of C-ADR-0003 and
+the strict edge schema boundary of C-ADR-0007.
 The facade receives a residual mapper, shared context model and pure entropy
 backend through constructor injection; it never constructs concrete
 collaborators, reads global state, loads models or performs container I/O.
@@ -19,7 +20,6 @@ accounting per C-ADR-0003.
 """
 
 import base64
-import binascii
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -28,7 +28,13 @@ from types import MappingProxyType
 from typing import Final, Protocol, cast
 
 import numpy as np
+from pydantic import ValidationError
 
+from jpg_compress.contracts import (
+    BACKEND_REQUIRED_MAPPER,
+    CoderMetadataSchema,
+    format_validation_error,
+)
 from jpg_compress.entropy.base import EntropyBackend, ResidualMapper
 from jpg_compress.entropy.context import (
     BIAS_RESCALE_THRESHOLD,
@@ -58,11 +64,7 @@ SUPPORTED_BACKEND_IDS: Final[tuple[str, ...]] = (
     RANS_BACKEND_ID,
 )
 BACKEND_MAPPER_COMPATIBILITY: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        GOLOMB_RICE_BACKEND_ID: ZIGZAG_MAPPER_ID,
-        RANGE_BACKEND_ID: HYBRID_TOKEN_MAPPER_ID,
-        RANS_BACKEND_ID: HYBRID_TOKEN_MAPPER_ID,
-    }
+    {backend_id.value: mapper_id.value for backend_id, mapper_id in BACKEND_REQUIRED_MAPPER.items()}
 )
 MAPPER_ALPHABET_SIZES: Final[Mapping[str, int]] = MappingProxyType(
     {
@@ -75,20 +77,6 @@ _MODE_IDLE: Final = "idle"
 _MODE_ENCODING: Final = "encoding"
 _MODE_FINISHED: Final = "finished"
 _MODE_DECODING: Final = "decoding"
-_METADATA_KEYS: Final = frozenset(
-    {
-        "schema_version",
-        "context_model_id",
-        "context_model_config",
-        "mapper_id",
-        "backend_id",
-        "bias_correction",
-        "bias_parameters",
-        "backend_metadata",
-    }
-)
-_CONTEXT_CONFIG_KEYS: Final = frozenset({"context_count"})
-_BIAS_PARAMETER_KEYS: Final = frozenset({"rescale_threshold"})
 
 
 class _HybridTokenComponents(Protocol):
@@ -515,38 +503,17 @@ def _parse_coder_metadata(coder_metadata: bytes) -> _ParsedCoderMetadata:
         raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
             "Invalid entropy coder metadata: expected a JSON object."
         )
-    keys = set(decoded)
-    if keys != _METADATA_KEYS:
-        missing = sorted(_METADATA_KEYS - keys)
-        unexpected = sorted(keys - _METADATA_KEYS)
-        raise ValueError(
-            f"Invalid entropy coder metadata keys: missing={missing}, unexpected={unexpected}."
-        )
-    _validate_schema_version(decoded["schema_version"])
-    context_model_id = _metadata_id(
-        decoded["context_model_id"],
-        "context_model_id",
-        SUPPORTED_CONTEXT_MODEL_IDS,
-    )
-    context_count = _parse_context_config(decoded["context_model_config"])
-    mapper_id = _metadata_id(decoded["mapper_id"], "mapper_id", SUPPORTED_MAPPER_IDS)
-    backend_id = _metadata_id(decoded["backend_id"], "backend_id", SUPPORTED_BACKEND_IDS)
-    expected_mapper = BACKEND_MAPPER_COMPATIBILITY[backend_id]
-    if mapper_id != expected_mapper:
-        raise ValueError(
-            f"Entropy coder metadata mapper_id {mapper_id!r} is incompatible with "
-            f"backend_id {backend_id!r}; expected {expected_mapper!r}."
-        )
-    bias_correction = _parse_bias_flag(decoded["bias_correction"])
-    _parse_bias_parameters(decoded["bias_parameters"])
-    backend_metadata = _decode_backend_metadata(decoded["backend_metadata"])
+    try:
+        schema = CoderMetadataSchema.model_validate(decoded)
+    except ValidationError as exc:
+        raise ValueError(f"Invalid entropy coder metadata: {format_validation_error(exc)}") from exc
     return _ParsedCoderMetadata(
-        context_model_id=context_model_id,
-        context_count=context_count,
-        mapper_id=mapper_id,
-        backend_id=backend_id,
-        bias_correction=bias_correction,
-        backend_metadata=backend_metadata,
+        context_model_id=schema.context_model_id.value,
+        context_count=schema.context_model_config.context_count,
+        mapper_id=schema.mapper_id.value,
+        backend_id=schema.backend_id.value,
+        bias_correction=schema.bias_correction,
+        backend_metadata=_decode_backend_metadata(schema.backend_metadata),
     )
 
 
@@ -559,93 +526,5 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
     return result
 
 
-def _validate_schema_version(value: object) -> None:
-    if not _is_plain_int(value) or value != CODER_METADATA_SCHEMA_VERSION:
-        raise ValueError(
-            f"Unsupported entropy coder metadata schema_version: {value!r}; "
-            f"expected {CODER_METADATA_SCHEMA_VERSION}."
-        )
-
-
-def _metadata_id(value: object, name: str, supported: tuple[str, ...]) -> str:
-    if not isinstance(value, str) or not value:
-        raise ValueError(
-            f"Invalid entropy coder metadata {name}: expected a non-empty string; got {value!r}."
-        )
-    if value not in supported:
-        known = ", ".join(supported)
-        raise ValueError(
-            f"Invalid entropy coder metadata {name} {value!r}; supported IDs: {known}."
-        )
-    return value
-
-
-def _metadata_object(value: object, name: str, expected_keys: frozenset[str]) -> dict[str, object]:
-    if not isinstance(value, dict):
-        raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
-            f"Invalid entropy coder metadata {name}: expected a JSON object."
-        )
-    keys = set(value)
-    if keys != expected_keys:
-        missing = sorted(expected_keys - keys)
-        unexpected = sorted(keys - expected_keys)
-        raise ValueError(
-            f"Invalid entropy coder metadata {name} keys: "
-            f"missing={missing}, unexpected={unexpected}."
-        )
-    return value
-
-
-def _parse_context_config(value: object) -> int:
-    config = _metadata_object(value, "context_model_config", _CONTEXT_CONFIG_KEYS)
-    context_count = config["context_count"]
-    if not _is_plain_int(context_count):
-        raise ValueError(
-            "Entropy coder metadata context_model_config.context_count must be a "
-            f"positive integer; got {context_count!r}."
-        )
-    count = int(cast(Integral, context_count))
-    if count < 1:
-        raise ValueError(
-            "Entropy coder metadata context_model_config.context_count must be a "
-            f"positive integer; got {count}."
-        )
-    return count
-
-
-def _parse_bias_flag(value: object) -> bool:
-    if not isinstance(value, bool):
-        raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
-            f"Entropy coder metadata bias_correction must be a boolean; got {value!r}."
-        )
-    return value
-
-
-def _parse_bias_parameters(value: object) -> None:
-    parameters = _metadata_object(value, "bias_parameters", _BIAS_PARAMETER_KEYS)
-    threshold = parameters["rescale_threshold"]
-    if not _is_plain_int(threshold) or threshold != BIAS_RESCALE_THRESHOLD:
-        raise ValueError(
-            "Unsupported entropy coder metadata bias_parameters.rescale_threshold: "
-            f"{threshold!r}; expected {BIAS_RESCALE_THRESHOLD}."
-        )
-
-
-def _decode_backend_metadata(value: object) -> bytes:
-    if not isinstance(value, str):
-        raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
-            f"Entropy coder metadata backend_metadata must be a base64 string; got {value!r}."
-        )
-    try:
-        decoded = base64.b64decode(value.encode("ascii"), validate=True)
-    except (UnicodeEncodeError, binascii.Error) as exc:
-        raise ValueError(
-            "Invalid entropy coder metadata backend_metadata: not valid base64."
-        ) from exc
-    if base64.b64encode(decoded).decode("ascii") != value:
-        raise ValueError("Invalid entropy coder metadata backend_metadata: non-canonical base64.")
-    return decoded
-
-
-def _is_plain_int(value: object) -> bool:
-    return not isinstance(value, bool) and isinstance(value, Integral)
+def _decode_backend_metadata(value: str) -> bytes:
+    return base64.b64decode(value.encode("ascii"), validate=True)
