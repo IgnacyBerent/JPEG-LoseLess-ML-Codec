@@ -1,0 +1,47 @@
+"""Facade for deterministic test-data factories."""
+
+from tests.factories.bundles import (
+    build_channel_artifacts,
+    build_model_bundle,
+    build_model_metadata,
+    compute_bundle_hash,
+)
+from tests.factories.containers import (
+    DEFAULT_MAGIC,
+    DEFAULT_PAYLOAD,
+    DEFAULT_VERSION,
+    build_container_bytes,
+    build_container_header,
+)
+from tests.factories.helpers import DEFAULT_SEED, canonical_json_bytes, make_rng, sha256_hex
+from tests.factories.images import (
+    CHANNEL_INDEX,
+    CHANNEL_ORDER,
+    build_causal_buffer,
+    build_image,
+    build_residual_stream,
+)
+from tests.factories.io import build_ppm, write_ppm
+
+__all__ = [
+    "CHANNEL_INDEX",
+    "CHANNEL_ORDER",
+    "DEFAULT_MAGIC",
+    "DEFAULT_PAYLOAD",
+    "DEFAULT_SEED",
+    "DEFAULT_VERSION",
+    "build_causal_buffer",
+    "build_channel_artifacts",
+    "build_container_bytes",
+    "build_container_header",
+    "build_image",
+    "build_model_bundle",
+    "build_model_metadata",
+    "build_ppm",
+    "build_residual_stream",
+    "canonical_json_bytes",
+    "compute_bundle_hash",
+    "make_rng",
+    "sha256_hex",
+    "write_ppm",
+]

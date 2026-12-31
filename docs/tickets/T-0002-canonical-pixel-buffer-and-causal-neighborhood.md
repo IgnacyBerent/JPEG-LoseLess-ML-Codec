@@ -1,7 +1,7 @@
 # T-0002 — Canonical pixel buffer, G→R→B traversal and shared causal neighborhood
 
 - **Type:** implementation
-- **Depends on:** [T-0001](T-0001-test-harness-and-ci.md)
+- **Depends on:** none
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md)
 
 ## Goal

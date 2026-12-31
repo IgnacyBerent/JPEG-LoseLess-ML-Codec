@@ -18,12 +18,12 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
   `Governing ADRs`) and sections `Goal`, `Context`, `In scope`, `Requirements`,
   `Out of scope`, `Acceptance`, `Handoff`.
 - **Paired test tickets:** every implementation ticket has a paired `-T` test
-  ticket except [T-0001](T-0001-test-harness-and-ci.md), which is standalone
-  test infrastructure (its scope is tests/configuration/CI, not production code).
+  ticket except the standalone test-infrastructure ticket, whose scope is
+  tests/configuration/CI, not production code.
   [T-0019](T-0019-train-artifacts-and-full-benchmark.md) has verification ticket
   [T-0019-T](T-0019-T-train-artifacts-and-full-benchmark.md). Implementation
   tickets write production code/config only and add no new tests; tests are
-  written only by the follow-up `-T` ticket (the exception is T-0001's
+  written only by the follow-up `-T` ticket (the exception is the standalone
   test-infrastructure scope).
 - **Links:** all links are relative Markdown links. Every ADR reference links
   its file with the ADR ID as link text, for example
@@ -54,8 +54,7 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type | Depends on |
 | --- | --- | --- | --- |
-| [T-0001](T-0001-test-harness-and-ci.md) | Test harness, markers, collection guards, factories and CI split | tests | none |
-| [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) | Canonical pixel buffer, G→R→B traversal and shared causal neighborhood | implementation | [T-0001](T-0001-test-harness-and-ci.md) |
+| [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) | Canonical pixel buffer, G→R→B traversal and shared causal neighborhood | implementation | none |
 | [T-0002-T](T-0002-T-canonical-pixel-buffer-and-causal-neighborhood.md) | Tests for canonical pixel buffer and causal neighborhood | tests | [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) |
 | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) | MED/LOCO-I baseline predictor and shared causal feature contract | implementation | [T-0002](T-0002-canonical-pixel-buffer-and-causal-neighborhood.md) |
 | [T-0003-T](T-0003-T-med-loco-i-predictor-and-shared-causal-features.md) | Tests for MED/LOCO-I baseline and shared causal features | tests | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) |
