@@ -1,13 +1,16 @@
-"""Entropy coder and pure entropy-backend interfaces.
+"""Codec-boundary entropy facade and pure entropy-backend interfaces.
 
-Defines the legacy high-level ``EntropyCoder`` protocol together with the pure
-``EntropyBackend`` symbol-coder contract of E-ADR-0004, selected per
-E-ADR-0001 and implemented by the adaptive Golomb-Rice baseline of E-ADR-0005.
-The backend boundary is pure: it accepts only symbol/context IDs and bypass
-bits, holds symbol and bitstream state, and never reads pixel buffers, computes
-contexts or owns residual-mapper logic. Serialization and component IDs follow
-the deterministic stable-ID contract of C-ADR-0003 and C-ADR-0004, and
-collaborators are injected at the boundary per C-ADR-0001.
+Defines the high-level ``EntropyCoder`` protocol injected into the codec by
+C-ADR-0001, implemented as the facade composed of injected residual mapper,
+context model and backend components per E-ADR-0004 for the entropy coders
+selected in E-ADR-0001, including the adaptive Golomb-Rice baseline of
+E-ADR-0005. Also defines the pure ``EntropyBackend`` symbol-coder contract and
+the ``ResidualMapper`` contract. The backend boundary is pure: it
+accepts only symbol/context IDs and bypass bits, holds symbol and bitstream
+state, and never reads pixel buffers, computes contexts or owns residual-mapper
+logic. Serialization and component IDs follow the deterministic stable-ID
+contract of C-ADR-0003 and C-ADR-0004, and collaborators are injected at the
+boundary per C-ADR-0001.
 """
 
 from typing import Protocol, runtime_checkable
@@ -15,15 +18,87 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 
 
+@runtime_checkable
 class EntropyCoder(Protocol):
-    name: str
+    """High-level injected entropy coder facade at the codec boundary."""
 
-    def compress(self, symbols: np.ndarray, contexts: np.ndarray | None = None) -> bytes:
-        """Encode non-negative integer symbols into a byte stream."""
+    def begin_encoder(self) -> None:
+        """Reset state and start a fresh encoder stream for one image."""
         ...
 
-    def decompress(self, data: bytes, count: int, contexts: np.ndarray | None = None) -> np.ndarray:
-        """Decode exactly `count` symbols from a byte stream."""
+    def encode_residual(
+        self,
+        residual: int,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> None:
+        """Encode one signed residual at a causal image position.
+
+        Args:
+            residual: Signed residual for the current subpixel.
+            reconstructed_image: Canonical G -> R -> B reconstructed buffer.
+            channel: Channel index in G -> R -> B order.
+            row: Raster row of the current subpixel.
+            col: Raster column of the current subpixel.
+        """
+        ...
+
+    def finish(self) -> bytes:
+        """Finalize the encoder stream and return the encoded payload bytes."""
+        ...
+
+    def export_coder_metadata(self) -> bytes:
+        """Return deterministic coder metadata serialized after :meth:`finish`."""
+        ...
+
+    def start_decoder(self, payload: bytes, coder_metadata: bytes) -> None:
+        """Reset decoder state and validate payload and coder metadata.
+
+        Args:
+            payload: Encoded payload bytes returned by :meth:`finish`.
+            coder_metadata: Coder metadata bytes returned by
+                :meth:`export_coder_metadata`.
+        """
+        ...
+
+    def decode_residual(
+        self,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> int:
+        """Decode the next signed residual at a causal image position.
+
+        Args:
+            reconstructed_image: Canonical G -> R -> B reconstructed buffer.
+            channel: Channel index in G -> R -> B order.
+            row: Raster row of the current subpixel.
+            col: Raster column of the current subpixel.
+
+        Returns:
+            The signed residual for the current subpixel.
+        """
+        ...
+
+
+@runtime_checkable
+class ResidualMapper(Protocol):
+    """Deterministic invertible residual mapper injected into the facade."""
+
+    @property
+    def mapper_id(self) -> str:
+        """Return the stable snake_case wire mapper ID."""
+        ...
+
+    def encode(self, residual: int) -> object:
+        """Map a signed residual to the backend representation for its ID."""
+        ...
+
+    def decode(self, symbol: int) -> int:
+        """Inverse-map a backend representation to a signed residual."""
         ...
 
 
