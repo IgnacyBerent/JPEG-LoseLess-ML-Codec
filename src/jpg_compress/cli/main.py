@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("results/benchmark_results.csv"),
     )
+    benchmark.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Maximum number of PNG files to benchmark (default: all).",
+    )
 
     return parser
 
@@ -50,7 +56,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "decompress":
         decompress_file(args.input, args.output)
     elif args.command == "benchmark":
-        run_benchmark(args.folder, args.out)
+        run_benchmark(args.folder, args.out, limit=args.limit)
 
 
 if __name__ == "__main__":

@@ -12,19 +12,23 @@ lossless PPM/PNG output. No size accounting excludes container overhead.
 import time
 from pathlib import Path
 
-from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
-from jpg_compress.predictors.registry import LOCO_I_ID
 
-
-def encode_custom(_png: Path, ppm_path: Path, tmp: Path) -> tuple[Path, float]:
-    """Encode a PPM image with the stage-1 custom codec and return the file and time."""
+def encode_custom(
+    _png: Path,
+    ppm_path: Path,
+    tmp: Path,
+    *,
+    predictor: str,
+    entropy: str,
+) -> tuple[Path, float]:
+    """Encode a PPM image with the injected custom codec and return file and time."""
     out = tmp / "out.mjc"
     start = time.perf_counter()
     compress_file(
         ppm_path,
         out,
-        predictor=LOCO_I_ID,
-        entropy=GOLOMB_RICE_BACKEND_ID,
+        predictor=predictor,
+        entropy=entropy,
     )
     return out, time.perf_counter() - start
 
