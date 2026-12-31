@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0009](T-0009-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation |
-| [T-0009-T](T-0009-T-codec-loop-composition-and-image-io.md) | Tests for codec loop, composition root and image I/O | tests |
 | [T-0010](T-0010-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation |
 | [T-0010-T](T-0010-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests |
 | [T-0011](T-0011-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
