@@ -30,7 +30,7 @@ Ticket files are immutable descriptions. Never edit a ticket file to fit an impl
 Spawn one implementation subagent with the implementation ticket:
 
 - The subagent reads the ticket, its linked ADRs and the standards (`docs/standards/*`) before editing.
-- Scope is production code/configuration only for implementation tickets. Do not write new tests or modify test files (the sole exception is a standalone test-infrastructure ticket, whose scope is test infrastructure, configuration and CI). Do not modify ADRs, standards, other tickets or unrelated configs. [T-0019](../../../docs/tickets/T-0019-train-artifacts-and-full-benchmark.md) is the operational ticket allowed to generate model artifacts, results and report documentation within its ticket scope.
+- Scope is production code/configuration only for implementation tickets. Do not write new tests or modify test files (the sole exception is a standalone test-infrastructure ticket, whose scope is test infrastructure, configuration and CI). Do not modify ADRs, standards, other tickets or unrelated configs. [T-0020](../../../docs/tickets/T-0020-train-artifacts-and-full-benchmark.md) is the operational ticket allowed to generate model artifacts, results and report documentation within its ticket scope.
 - Cite governing ADR IDs in every module docstring implementing a decision, use relative Markdown links in documentation, and keep ADR rationale in the ADRs rather than duplicating it.
 - Implement only the ticket's `In scope`/`Requirements`; respect `Out of scope`. Do not expand scope, refactor unrelated code or change fixed protocol values/grids/seeds.
 - Run the existing checks listed in the ticket `Acceptance` (format, lint, type check, existing unit/static tests; integration only when the ticket calls for it and prerequisites exist).
@@ -45,6 +45,12 @@ After implementation is ready (or for a standalone `-T` request), spawn a separa
 - The subagent writes tests only, following [testing standards](../../../docs/standards/testing.md): place tests in the correct tier (`tests/unit/`, `tests/static/`, `tests/integration/`), use required markers (`static`, `integration`; unit unmarked), collection guards, shared `tests.factories`, explicit `ids=`, precise/exact assertions and guarded `skipif` reasons for missing optional tools/datasets/models.
 - Never edit production code, source, configs, ADRs, standards or ticket files. Do not weaken assertions, add silent skips, or mark failures as expected.
 - Run the relevant unit/static/integration commands from the ticket `Acceptance` (never pass `-n` for integration). Report pass/fail with exact commands and evidence.
+- If the ticket specifies a **Checkpoint benchmark** (see T-0009-T, T-0011-T, T-0014-T and T-0020-T), run it after the test suite is green and before closeout:
+  - adhere to the ticket's specified codec subset/checkpoint setup, verify losslessness, measure full `.mjc` size, bits per subpixel and encode/decode time with `time.perf_counter()`;
+  - write temporary benchmark outputs only under `/tmp` (or inspect `results/` for the final T-0020-T verification); never commit temporary models/results, and never write outside the ticket's scope;
+  - report exact commands, configurations, images and metrics in the testing handoff;
+  - treat benchmark/performance failures or corrupt roundtrips like test failures: do not fix production code in the testing subagent; return a failure report through the bug loop.
+  - committed model artifacts/results/report remain exclusively T-0020 operational-ticket scope.
 
 ## Bug loop
 
@@ -57,9 +63,9 @@ For a standalone test-infrastructure ticket, run its self-contained acceptance c
 
 ## Closeout
 
-Only after the implementation ticket and its paired `-T` ticket (or standalone ticket) are green:
+Only after the implementation ticket and its paired `-T` ticket (or standalone ticket) are green, and any required checkpoint benchmark for that `-T` ticket has been run and reported (or its failures resolved through the bug loop):
 
-1. Create branch `ticket/T-NNNN-<slug>` from the current accepted base (stack from the latest accepted ticket branch or `main`). Ensure the working tree contains only this ticket's accepted changes.
+1. Create branch `ticket/T-NNNN-<slug>` from the current accepted base (stack from the latest accepted ticket branch or `main`). Ensure the working tree contains only this ticket's accepted changes; checkpoint benchmark temp files stay under `/tmp` and must not be committed.
 2. Commit implementation and tests separately with brief messages:
    - `T-NNNN: <brief what was implemented>`
    - `T-NNNN-T: add tests for <brief behavior>`
@@ -93,6 +99,7 @@ Commands run:
 - `<command>` -> <pass/fail and evidence>
 Failures:
 - <scenario> | command: <cmd> | expected: <...> | actual: <...> | ADR: <linked ADR ID in Markdown>
+Checkpoint benchmark: <none, or checkpoint number/setup | command | images/lossless status | size/bits_per_subpixel/encode/decode timing summary | output path>
 Production edits: none
 Notes/skips: <explicit reasons or none>
 ```

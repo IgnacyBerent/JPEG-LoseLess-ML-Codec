@@ -1,11 +1,11 @@
-# T-0015 — Container format v2 with strict pre-decode validation
+# T-0008 — Container format v2 with strict pre-decode validation
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md)
 
 ## Goal
 
-Upgrade the `.mjc` container to version 2 with all required header fields, a coder metadata section, payload length and CRC32, and strict validation before any decoding. Follow-up tests are written in [T-0015-T](T-0015-T-container-format-v2.md); this ticket changes production code only.
+Upgrade the `.mjc` container to version 2 with all required header fields, a coder metadata section, payload length and CRC32, and strict validation before any decoding. Follow-up tests are written in [T-0008-T](T-0008-T-container-format-v2.md); this ticket changes production code only.
 
 ## Context
 
@@ -34,10 +34,10 @@ Upgrade the `.mjc` container to version 2 with all required header fields, a cod
 
 ## Out of scope
 
-- Codec loop/composition/image I/O (T-0016), CLI (T-0017), benchmark (T-0018).
-- Parceling/parsing coder metadata contents (owned by entropy facade T-0009).
-- Model artifact bundle validation internals (T-0010).
-- Tests; tests belong to [T-0015-T](T-0015-T-container-format-v2.md).
+- Codec loop/composition/image I/O (T-0009), CLI (T-0018), benchmark (T-0019).
+- Parceling/parsing coder metadata contents (owned by entropy facade T-0007).
+- Model artifact bundle validation internals (T-0012).
+- Tests; tests belong to [T-0008-T](T-0008-T-container-format-v2.md).
 
 ## Acceptance
 
@@ -49,7 +49,7 @@ Upgrade the `.mjc` container to version 2 with all required header fields, a cod
 
 ## Handoff
 
-- Production code only; do not write or edit tests (tests are written in [T-0015-T](T-0015-T-container-format-v2.md)).
+- Production code only; do not write or edit tests (tests are written in [T-0008-T](T-0008-T-container-format-v2.md)).
 - Read [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 - Cite governing ADR IDs in module docstrings; format layer must contain no predictor/entropy/codec implementation logic and no I/O beyond reading/writing the provided path.
 - Report changed files and commands run in the format from [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if field names or validation ranges are ambiguous.

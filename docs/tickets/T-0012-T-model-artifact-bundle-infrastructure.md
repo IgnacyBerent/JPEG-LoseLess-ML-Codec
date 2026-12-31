@@ -1,11 +1,11 @@
-# T-0010-T — Tests for model artifact bundle infrastructure
+# T-0012-T — Tests for model artifact bundle infrastructure
 
 - **Type:** tests
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal
 
-Add tests only for model artifact/bundle layout, metadata, checksums, loading/validation and serialization boundaries delivered by [T-0010](T-0010-model-artifact-bundle-infrastructure.md).
+Add tests only for model artifact/bundle layout, metadata, checksums, loading/validation and serialization boundaries delivered by [T-0012](T-0012-model-artifact-bundle-infrastructure.md).
 
 ## Context
 

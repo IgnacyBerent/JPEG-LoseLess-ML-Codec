@@ -17,5 +17,8 @@ skill via `.opencode/skills/ticket-workflow/SKILL.md`) and follow it exactly.
   implementation ticket, then a separate testing subagent for its paired `-T`
   ticket; loop failures back to the implementation subagent, then close out
   (branch, separate commits, remove completed ticket files and index rows).
+- Run any checkpoint benchmark required by a `-T` ticket after its tests pass
+  and before closeout; keep temporary benchmark outputs under `/tmp`, report
+  lossless status/size/timing metrics, and route failures through the bug loop.
 - Do not edit ticket files, skip dependencies, or expand ticket scope; stop and
   ask the user at the skill's stop conditions.

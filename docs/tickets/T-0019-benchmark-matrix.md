@@ -1,11 +1,11 @@
-# T-0018 — Benchmark matrix and metrics
+# T-0019 — Benchmark matrix and metrics
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal
 
-Expand the benchmark harness into the full matrix: 6 external baselines plus 4 predictors × 3 entropy backends = 12 custom combinations, with required metrics including bits per subpixel, existing bpp convention, ratio/savings, encode/decode time, payload size including header/metadata and separate model artifact size. Follow-up tests are written in [T-0018-T](T-0018-T-benchmark-matrix.md); this ticket changes production code only.
+Expand the benchmark harness into the full matrix: 6 external baselines plus 4 predictors × 3 entropy backends = 12 custom combinations, with required metrics including bits per subpixel, existing bpp convention, ratio/savings, encode/decode time, payload size including header/metadata and separate model artifact size. Follow-up tests are written in [T-0019-T](T-0019-T-benchmark-matrix.md); this ticket changes production code only.
 
 ## Context
 
@@ -15,14 +15,14 @@ Expand the benchmark harness into the full matrix: 6 external baselines plus 4 p
 
 - Extend `src/jpg_compress/cli/benchmark.py` (or the canonical benchmark layer it delegates to), custom codec adapter in `src/jpg_compress/codecs/own.py` / benchmark adapters, and any lightweight CLI option addition for `--models-root`.
 - Keep existing 6 external baseline adapters/CODECS names intact: `Raw (PPM)`, `PNG (orig)`, `PNG (opt)`, `JPG (Q95)`, `LJPEG (p4)`, `JPEG-LS`.
-- Compose custom combinations through T-0016 composition root/codec; report complete CSV schema and summary.
+- Compose custom combinations through T-0009 composition root/codec; report complete CSV schema and summary.
 
 ## Requirements
 
 - Matrix definition:
   - External baselines: the 6 existing adapters/names exactly as above.
   - Custom combinations: predictors `loco_i`, `linear`, `gbdt`, `masked_cnn` × entropy backends `rans`, `range`, `golomb_rice` = 12 combinations, each with shared `shared_causal` context model and backend-appropriate mapper (`zigzag` for `golomb_rice`; `hybrid_token` for `rans`/`range`), per [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md) and [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md). Use stable custom codec identifiers such as `Own/<predictor>/<entropy>` (document exact format in module docstring).
-  - Model artifacts for ML predictors loaded/validated via T-0010/T-0016 from models root (default `models/`; `v1` default); missing/invalid bundles fail clearly naming the method/path rather than silently skipping. `loco_i` uses no model. Entropy backends reuse shared predictor models without retraining ([P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)).
+  - Model artifacts for ML predictors loaded/validated via T-0012/T-0009 from models root (default `models/`; `v1` default); missing/invalid bundles fail clearly naming the method/path rather than silently skipping. `loco_i` uses no model. Entropy backends reuse shared predictor models without retraining ([P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)).
 - Metrics and CSV schema (written to `--out`, default `results/benchmark_results.csv`):
   - Required columns: `file,width,height,codec,family,predictor,entropy,size_bytes,size_kb,bits_per_subpixel,bpp,ratio,savings_pct,encode_time_s,decode_time_s,model_artifact_bytes`.
   - `family` is `external` or `custom`; `predictor`/`entropy` identify custom components (empty/blank for external where not applicable).
@@ -37,10 +37,10 @@ Expand the benchmark harness into the full matrix: 6 external baselines plus 4 p
 
 ## Out of scope
 
-- Training artifacts or running the full 24-image benchmark to produce final results/README (T-0019).
+- Training artifacts or running the full 24-image benchmark to produce final results/README (T-0020).
 - Changing external baseline codecs/tools or predictor/entropy algorithms.
-- CLI compress/decompress behavior (T-0017) except benchmark option wiring.
-- Tests; tests belong to [T-0018-T](T-0018-T-benchmark-matrix.md).
+- CLI compress/decompress behavior (T-0018) except benchmark option wiring.
+- Tests; tests belong to [T-0019-T](T-0019-T-benchmark-matrix.md).
 
 ## Acceptance
 
@@ -52,7 +52,7 @@ Expand the benchmark harness into the full matrix: 6 external baselines plus 4 p
 
 ## Handoff
 
-- Production code only; do not write or edit tests (tests are written in [T-0018-T](T-0018-T-benchmark-matrix.md)).
+- Production code only; do not write or edit tests (tests are written in [T-0019-T](T-0019-T-benchmark-matrix.md)).
 - Read [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
-- Cite governing ADR IDs in module docstrings; compose custom combos only through T-0016 composition root; do not run full benchmark/training in this ticket; benchmark entry module remains the allowed print boundary.
+- Cite governing ADR IDs in module docstrings; compose custom combos only through T-0009 composition root; do not run full benchmark/training in this ticket; benchmark entry module remains the allowed print boundary.
 - Report changed files and commands run in the format from [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if CSV column names/timing convention or custom codec label format need clarification.

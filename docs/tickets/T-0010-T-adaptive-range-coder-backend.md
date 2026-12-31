@@ -1,11 +1,11 @@
-# T-0007-T — Tests for adaptive range-coder backend
+# T-0010-T — Tests for adaptive range-coder backend
 
 - **Type:** tests
 - **Governing ADRs:** [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0003](../adr/entropy/E0003-adaptive-range-coder.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
 
-Add tests only for the adaptive context-conditioned range-coder backend delivered by [T-0007](T-0007-adaptive-range-coder-backend.md).
+Add tests only for the adaptive context-conditioned range-coder backend delivered by [T-0010](T-0010-adaptive-range-coder-backend.md).
 
 ## Context
 
@@ -30,12 +30,12 @@ These tests validate carry safety, adaptive update/rescale symmetry, bypass stre
   - Deterministic identical inputs/settings produce identical metadata and payload bytes; integer-only path.
 - **Static tier (`@pytest.mark.static`):**
   - Backend modules do not import predictors/codecs/CLI/benchmark; stable IDs are wire constants; docstrings cite governing ADR IDs per [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
-- **Integration tier:** none required.
+- **Integration tier (`@pytest.mark.integration`):** tiny end-to-end encode/decode roundtrip for `loco_i` × `range` through the composition root/codec proves entropy ID `range` wiring and losslessness; never parallelize.
 
 ## Out of scope
 
 - Editing production code under `src/`.
-- Testing facade/container integration or other backends.
+- Testing other backends; full benchmark matrix/results (T-0019/T-0020).
 - Adding tests for later tickets.
 
 ## Acceptance

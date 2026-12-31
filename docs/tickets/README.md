@@ -20,8 +20,8 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 - **Paired test tickets:** every implementation ticket has a paired `-T` test
   ticket except the standalone test-infrastructure ticket, whose scope is
   tests/configuration/CI, not production code.
-  [T-0019](T-0019-train-artifacts-and-full-benchmark.md) has verification ticket
-  [T-0019-T](T-0019-T-train-artifacts-and-full-benchmark.md). Implementation
+  [T-0020](T-0020-train-artifacts-and-full-benchmark.md) has verification ticket
+  [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md). Implementation
   tickets write production code/config only and add no new tests; tests are
   written only by the follow-up `-T` ticket (the exception is the standalone
   test-infrastructure scope).
@@ -46,6 +46,12 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
   on the same branch. The detailed agent procedure, handoff reports and stop
   conditions live in
   [`.agent/skills/ticket-workflow/SKILL.md`](../../.agent/skills/ticket-workflow/SKILL.md).
+- **Checkpoint benchmarks:** early verification tickets carry explicit checkpoint
+  benchmark requirements: T-0009-T (`loco_i` × `golomb_rice`), T-0011-T
+  (`loco_i` × 3 entropies), T-0014-T (`loco_i` and `linear` × 3 entropies), and
+  T-0020-T (full matrix verification/analysis). Checkpoint runs are temporary
+  (`/tmp`) and must not commit model artifacts or results; committed artifacts,
+  benchmark CSV and report remain T-0020 scope.
 - **Traceability:** code modules implementing a decision cite governing ADR IDs
   in module docstrings; docs/tickets links connect work to its governing ADRs;
   commit bodies cite the affected ADR IDs. Do not duplicate ADR rationale in
@@ -63,31 +69,33 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 | [T-0005-T](T-0005-T-residual-mappers-and-shared-causal-context-model.md) | Tests for residual mappers and shared causal context model | tests |
 | [T-0006](T-0006-adaptive-golomb-rice-backend.md) | Adaptive Golomb-Rice backend and pure EntropyBackend protocol | implementation |
 | [T-0006-T](T-0006-T-adaptive-golomb-rice-backend.md) | Tests for adaptive Golomb-Rice backend and backend protocol | tests |
-| [T-0007](T-0007-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation |
-| [T-0007-T](T-0007-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests |
-| [T-0008](T-0008-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
-| [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests |
-| [T-0009](T-0009-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation |
-| [T-0009-T](T-0009-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests |
-| [T-0010](T-0010-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
-| [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests |
-| [T-0011](T-0011-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
-| [T-0011-T](T-0011-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests |
-| [T-0012](T-0012-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
-| [T-0012-T](T-0012-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
-| [T-0013](T-0013-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
-| [T-0013-T](T-0013-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests |
-| [T-0014](T-0014-training-evaluation-pipeline.md) | Training and evaluation pipeline | implementation |
-| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for training and evaluation pipeline | tests |
-| [T-0015](T-0015-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation |
-| [T-0015-T](T-0015-T-container-format-v2.md) | Tests for container v2 format and strict validation | tests |
-| [T-0016](T-0016-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation |
-| [T-0016-T](T-0016-T-codec-loop-composition-and-image-io.md) | Tests for codec loop, composition root and image I/O | tests |
-| [T-0017](T-0017-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
-| [T-0017-T](T-0017-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
-| [T-0018](T-0018-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
-| [T-0018-T](T-0018-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
-| [T-0019](T-0019-train-artifacts-and-full-benchmark.md) | Train nine model artifacts and run full Kodak benchmark | implementation |
-| [T-0019-T](T-0019-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |
-| [T-0020](T-0020-performance-profiling-and-flamegraphs.md) | Performance profiling, flame graphs and optimization assessment | implementation |
-| [T-0020-T](T-0020-T-performance-profiling-and-flamegraphs.md) | Tests for profiling outputs and reporting helpers | tests |
+| [T-0007](T-0007-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation |
+| [T-0007-T](T-0007-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests |
+| [T-0008](T-0008-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation |
+| [T-0008-T](T-0008-T-container-format-v2.md) | Tests for container v2 format and strict validation | tests |
+| [T-0009](T-0009-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation |
+| [T-0009-T](T-0009-T-codec-loop-composition-and-image-io.md) | Tests for codec loop, composition root and image I/O | tests |
+| [T-0010](T-0010-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation |
+| [T-0010-T](T-0010-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests |
+| [T-0011](T-0011-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
+| [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests |
+| [T-0012](T-0012-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
+| [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests |
+| [T-0013](T-0013-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
+| [T-0013-T](T-0013-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests |
+| [T-0014](T-0014-training-evaluation-pipeline.md) | Linear training and evaluation pipeline | implementation |
+| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for linear training and evaluation pipeline | tests |
+| [T-0015](T-0015-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
+| [T-0015-T](T-0015-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
+| [T-0016](T-0016-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
+| [T-0016-T](T-0016-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests |
+| [T-0017](T-0017-training-evaluation-pipeline-gbdt-cnn-extension.md) | Training and evaluation pipeline extension for GBDT and masked CNN | implementation |
+| [T-0017-T](T-0017-T-training-evaluation-pipeline-gbdt-cnn-extension.md) | Tests for GBDT and masked CNN training pipeline extension | tests |
+| [T-0018](T-0018-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
+| [T-0018-T](T-0018-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
+| [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
+| [T-0019-T](T-0019-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
+| [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Train nine model artifacts and run full Kodak benchmark | implementation |
+| [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |
+| [T-0021](T-0021-performance-profiling-and-flamegraphs.md) | Performance profiling, flame graphs and optimization assessment | implementation |
+| [T-0021-T](T-0021-T-performance-profiling-and-flamegraphs.md) | Tests for profiling outputs and reporting helpers | tests |

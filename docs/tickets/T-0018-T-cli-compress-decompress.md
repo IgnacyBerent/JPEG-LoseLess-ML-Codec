@@ -1,11 +1,11 @@
-# T-0017-T — Tests for CLI compress/decompress wiring and error handling
+# T-0018-T — Tests for CLI compress/decompress wiring and error handling
 
 - **Type:** tests
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md)
 
 ## Goal
 
-Add tests only for CLI `compress`/`decompress` parsing, wiring, model resolution and handled error behavior delivered by [T-0017](T-0017-cli-compress-decompress.md).
+Add tests only for CLI `compress`/`decompress` parsing, wiring, model resolution and handled error behavior delivered by [T-0018](T-0018-cli-compress-decompress.md).
 
 ## Context
 
@@ -22,7 +22,7 @@ These tests pin the user-facing command contract and exit/stderr behavior. Follo
 
 - **Unit tier (unmarked):**
   - Parser/commands accept existing and documented options: `compress input -o output.mjc [--predictor loco_i|linear|gbdt|masked_cnn] [--entropy rans|range|golomb_rice] [--model PATH] [--models-root PATH]`; `decompress input.mjc -o output.{png,ppm} [--models-root PATH]`; defaults are `loco_i`, `rans`, `models`; unknown IDs/extensions reported clearly.
-  - Mocked entry orchestration forwards predictor/entropy/model/models-root correctly and writes outputs via T-0016 wrappers; decompress never requires predictor/entropy options and derives them from container header.
+  - Mocked entry orchestration forwards predictor/entropy/model/models-root correctly and writes outputs via T-0009 wrappers; decompress never requires predictor/entropy options and derives them from container header.
   - Handled failures return exit code `1` with concise stderr and no traceback: missing input file, unsupported output extension, unknown predictor/entropy, invalid/missing/mismatched model bundle, missing torch for masked CNN (message mentions `uv sync --group models`), corrupt container/CRC, decode bounds error; argparse usage errors exit `2`.
   - Output is not left as a partial/corrupt file after validation/decode failure when temp/atomic behavior is required.
   - `--model` misuse with `loco_i` or invalid bundle path errors clearly; ML default bundle resolution uses models root and validates metadata/hash per [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md).
@@ -35,7 +35,7 @@ These tests pin the user-facing command contract and exit/stderr behavior. Follo
 ## Out of scope
 
 - Editing production code under `src/`.
-- Testing actual codec/entropy internals (covered by T-0016-T etc.).
+- Testing actual codec/entropy internals (covered by T-0009-T etc.).
 - Benchmark matrix or full training; adding tests for later tickets.
 
 ## Acceptance

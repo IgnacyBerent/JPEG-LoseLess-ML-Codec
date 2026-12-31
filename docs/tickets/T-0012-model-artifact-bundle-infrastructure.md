@@ -1,11 +1,11 @@
-# T-0010 — Model artifact bundle infrastructure
+# T-0012 — Model artifact bundle infrastructure
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal
 
-Implement model artifact/bundle infrastructure: per-method/version layouts, metadata schema, checksums, deterministic loading/validation, and joblib/PyTorch serialization boundaries. Follow-up tests are written in [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md); this ticket changes production code only.
+Implement model artifact/bundle infrastructure: per-method/version layouts, metadata schema, checksums, deterministic loading/validation, and joblib/PyTorch serialization boundaries. Follow-up tests are written in [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md); this ticket changes production code only.
 
 ## Context
 
@@ -28,16 +28,16 @@ All three ML predictor methods are bundles of three per-channel artifacts (9 phy
   - Provide helpers to write/read channels with `joblib.dump`/`joblib.load` for scikit-learn-based methods and `torch.save` with `torch.load(..., weights_only=True)` for `masked_cnn`.
   - Quantized deployment state is what gets serialized; raw training checkpoints are not deployment artifacts. Torch must be imported lazily only when loading/saving masked-CNN artifacts; missing torch raises a clear error instructing `uv sync --group models` without breaking default imports.
   - Validate metadata, channel presence, hashes, method/version consistency, schema version and library/version metadata before loading/deserializing artifacts. Reject missing/extraneous channel files, wrong channel set, path traversal, checksum mismatch, bundle-hash mismatch, unsupported schema and library availability/version mismatch with a specific error type carrying the reason. Do not silently fallback/default or swallow exceptions.
-  - Expose a loader/validator API used by the composition root/T-0011..T-0013 training artifacts (e.g. validate metadata without deserializing, load validated G/R/B bundle from a models root or explicit bundle directory, resolve referenced hash).
+  - Expose a loader/validator API used by the composition root and T-0013/T-0015/T-0016/T-0014/T-0017 training artifacts (e.g. validate metadata without deserializing, load validated G/R/B bundle from a models root or explicit bundle directory, resolve referenced hash).
   - No I/O or model loading inside predictor/entropy/codec processing paths; loaded immutable bundle state is injected by the composition/loader boundary ([coding standards](../standards/code.md)).
 - Modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 
 ## Out of scope
 
-- Training/fitting/quantization algorithms and predictor inference (T-0011..T-0013, T-0014).
-- Container v2 framing changes (T-0015), codec loop/composition root (T-0016), CLI.
+- Training/fitting/quantization algorithms and predictor inference (T-0013/T-0015/T-0016, T-0014/T-0017).
+- Container v2 framing changes (T-0008), codec loop/composition root (T-0009), CLI (T-0018).
 - Downloading or vendoring model files.
-- Tests; tests belong to [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md).
+- Tests; tests belong to [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md).
 
 ## Acceptance
 
@@ -49,7 +49,7 @@ All three ML predictor methods are bundles of three per-channel artifacts (9 phy
 
 ## Handoff
 
-- Production code only; do not add or modify tests (tests are written in [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md)).
+- Production code only; do not add or modify tests (tests are written in [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md)).
 - Read [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 - Cite governing ADR IDs in module docstrings; keep artifact code in the format layer with no predictor/entropy/codec implementation imports; do not import `torch` at module import time.
 - Report changed files and commands run in the format from [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if metadata field names or bundle hash definition need clarification.

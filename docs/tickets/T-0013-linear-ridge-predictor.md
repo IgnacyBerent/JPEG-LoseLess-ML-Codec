@@ -1,11 +1,11 @@
-# T-0011 — Context-conditioned linear/ridge predictor
+# T-0013 — Context-conditioned linear/ridge predictor
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
 
-Implement the context-conditioned linear/ridge regression predictor end to end: shared causal features, context construction/quantized artifacts, ridge/IRLS-L1 training, signed Q16.16 int32 inference and per-channel G/R/B joblib artifacts under predictor ID `linear`. Follow-up tests are written in [T-0011-T](T-0011-T-linear-ridge-predictor.md); this ticket changes production code only.
+Implement the context-conditioned linear/ridge regression predictor end to end: shared causal features, context construction/quantized artifacts, ridge/IRLS-L1 training, signed Q16.16 int32 inference and per-channel G/R/B joblib artifacts under predictor ID `linear`. Follow-up tests are written in [T-0013-T](T-0013-T-linear-ridge-predictor.md); this ticket changes production code only.
 
 ## Context
 
@@ -15,7 +15,8 @@ Implement the context-conditioned linear/ridge regression predictor end to end: 
 
 - `src/jpg_compress/predictors/linear.py`: registered `linear` predictor with pure integer inference and batch/stream prediction.
 - `src/jpg_compress/training/linear.py`: training/fit/quantize/artifact-build helpers for this method (training-only; never imported by deployed prediction paths).
-- `linear` bundle saving/loading through T-0010; `G/R/B` joblib artifacts metadata under method `linear`, version `v1`.
+- `linear` bundle saving/loading through T-0012; `G/R/B` joblib artifacts metadata under method `linear`, version `v1`.
+- Composition root wiring in `cli/composition.py`: resolve predictor ID `linear`, resolve/validate the matching per-channel G/R/B model bundle through T-0012 (explicit bundle path or `models/linear/v1/` under the provided models root, method/version/hash validation, loaded once and injected), update container model reference fields, and keep all concrete construction in the composition root.
 
 ## Requirements
 
@@ -34,14 +35,15 @@ Implement the context-conditioned linear/ridge regression predictor end to end: 
 - Inference/predictor contract:
   - Implement the T-0004 predictor protocol under stable ID `linear`; `predict` and `predict_channel` batch/stream outputs are bit-identical on the same canonical image including edges/tiny images and do not read current/future/later-channel sentinel values.
   - Loaded bundle is injected; predictor performs no file reads/deserialization/tool calls per pixel.
-  - Save/load roundtrip through T-0010 joblib boundary preserves exact integer predictions for all channels.
-- Metadata via T-0010 includes selected hyperparameters (when trained), quantization format, per-channel artifact checksums and feature/context contract versions; modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
+  - Save/load roundtrip through T-0012 joblib boundary preserves exact integer predictions for all channels.
+- Metadata via T-0012 includes selected hyperparameters (when trained), quantization format, per-channel artifact checksums and feature/context contract versions; modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
+- Composition/model-loading contract: explicit model path must be a valid bundle directory; otherwise resolve `models/linear/v1/` under the provided models root. Validate method/version/hash and inject the loaded bundle once; missing/invalid/mismatch fails clearly before encoding/decoding per [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md) and [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md). Do not construct concrete components outside the composition root.
 
 ## Out of scope
 
 - Training/evaluation pipeline orchestration, dataset split/sampling, grid search/selection/refit (T-0014).
-- GBDT/CNN predictors, entropy coding, container, codec loop, CLI, benchmark.
-- Tests; tests belong to [T-0011-T](T-0011-T-linear-ridge-predictor.md).
+- GBDT/CNN predictors, other entropy coding, CLI, benchmark.
+- Tests; tests belong to [T-0013-T](T-0013-T-linear-ridge-predictor.md).
 
 ## Acceptance
 
@@ -49,11 +51,11 @@ Implement the context-conditioned linear/ridge regression predictor end to end: 
 - `uv run ruff check .` passes.
 - `uv run mypy src tests` passes.
 - Existing unit/static tests pass (`uv run pytest --random -m "not integration and not static"`).
-- Predictor ID `linear` registered, fits all 80 configurations when invoked, produces Q16.16 int32 per-channel joblib artifacts via T-0010, and inference is deterministic integer-only with batch/stream parity.
+- Predictor ID `linear` registered and wired through the composition root with validated model bundle loading, fits all 80 configurations when invoked, produces Q16.16 int32 per-channel joblib artifacts via T-0012, and inference is deterministic integer-only with batch/stream parity.
 
 ## Handoff
 
-- Production code only; do not write or edit tests (tests are written in [T-0011-T](T-0011-T-linear-ridge-predictor.md)).
+- Production code only; do not write or edit tests (tests are written in [T-0013-T](T-0013-T-linear-ridge-predictor.md)).
 - Read [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md), [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 - Cite governing ADR IDs in module docstrings; keep deployed predictor free of sklearn/float calls and I/O; training helpers must not be imported by inference modules.
 - Report changed files and commands run in the format from [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if context construction or quantization details are ambiguous.

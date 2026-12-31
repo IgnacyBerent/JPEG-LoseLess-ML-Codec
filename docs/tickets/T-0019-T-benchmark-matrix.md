@@ -1,11 +1,11 @@
-# T-0018-T — Tests for benchmark matrix and metrics
+# T-0019-T — Tests for benchmark matrix and metrics
 
 - **Type:** tests
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal
 
-Add tests only for the benchmark matrix, metric calculations, CSV schema, model-artifact accounting and custom decode verification delivered by [T-0018](T-0018-benchmark-matrix.md).
+Add tests only for the benchmark matrix, metric calculations, CSV schema, model-artifact accounting and custom decode verification delivered by [T-0019](T-0019-benchmark-matrix.md).
 
 ## Context
 
@@ -26,7 +26,7 @@ These tests pin the full benchmark protocol and overhead accounting without runn
   - `model_artifact_bytes` sums only bundle files (G/R/B/metadata) for ML rows, is 0 for `loco_i`/external, and is not included in `size_bytes`, `ratio` or `savings_pct` per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md).
   - CSV written by mocked benchmark has required columns and full per-image rows (18 rows/image for mock images) in deterministic order; summary aggregates means; timing fields populated for actual operations and custom rows have both encode/decode times.
   - Custom decode verification compares reconstructed canonical pixels to original and fails the benchmark on mismatch; missing/invalid model bundle fails clearly naming path/method; missing/empty folder errors clearly; external decode-unavailable convention is documented and tested if applicable.
-  - Custom combinations flow through T-0016 composition root with injected components (no direct concrete construction in benchmark loop); mocked adapters/codec assert option flow (`models_root`, predictor/entropy IDs).
+  - Custom combinations flow through T-0009 composition root with injected components (no direct concrete construction in benchmark loop); mocked adapters/codec assert option flow (`models_root`, predictor/entropy IDs).
 - **Static tier (`@pytest.mark.static`):**
   - Benchmark module is an allowed print/entry boundary; no payload-only size accounting or bypass of composition root; module docstrings cite governing ADR IDs and respect package direction per [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 - **Integration tier (`@pytest.mark.integration`):**
@@ -35,7 +35,7 @@ These tests pin the full benchmark protocol and overhead accounting without runn
 ## Out of scope
 
 - Editing production code under `src/`.
-- Running full 24-image trained-model benchmark and updating results/README (T-0019/T-0019-T).
+- Running full 24-image trained-model benchmark and updating results/README (T-0020/T-0020-T).
 - Testing predictor/entropy internals; adding tests for later tickets.
 
 ## Acceptance

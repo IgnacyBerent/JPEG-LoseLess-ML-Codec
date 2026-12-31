@@ -1,15 +1,15 @@
-# T-0020-T — Tests for profiling outputs and reporting helpers
+# T-0021-T — Tests for profiling outputs and reporting helpers
 
 - **Type:** tests
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md)
 
 ## Goal
 
-Add verification tests only for the profiling entry point, profiling artifacts and analysis report delivered by [T-0020](T-0020-performance-profiling-and-flamegraphs.md).
+Add verification tests only for the profiling entry point, profiling artifacts and analysis report delivered by [T-0021](T-0021-performance-profiling-and-flamegraphs.md).
 
 ## Context
 
-T-0020 adds profiling helpers and generates per-stage timing, flame graph and analysis artifacts under `results/profiling/`. These tests verify the helpers and artifacts are well-formed and reproducible without making wall-clock timing assertions. Follow [testing standards](../standards/testing.md): tests only, integration tier guarded for required artifacts/dataset/tools with explicit reasons, no production edits.
+T-0021 adds profiling helpers and generates per-stage timing, flame graph and analysis artifacts under `results/profiling/`. These tests verify the helpers and artifacts are well-formed and reproducible without making wall-clock timing assertions. Follow [testing standards](../standards/testing.md): tests only, integration tier guarded for required artifacts/dataset/tools with explicit reasons, no production edits.
 
 ## In scope
 
@@ -35,7 +35,7 @@ T-0020 adds profiling helpers and generates per-stage timing, flame graph and an
 
 - Editing production code, profiling artifacts, results files, tests from earlier tickets' scope, configs or ADRs.
 - Rerunning profiling, training or the full benchmark inside tests.
-- Testing Cython or optimizations not implemented in T-0020.
+- Testing Cython or optimizations not implemented in T-0021.
 
 ## Acceptance
 
@@ -44,7 +44,7 @@ T-0020 adds profiling helpers and generates per-stage timing, flame graph and an
 - `uv run mypy src tests` passes.
 - `uv run pytest --random -m "not integration and not static"` passes.
 - `uv run pytest --random -m static` passes when static checks are added.
-- `uv run pytest --random -m integration -v` passes (or skips artifact-dependent checks with visible reasons if T-0020 outputs are absent in a clean checkout).
+- `uv run pytest --random -m integration -v` passes (or skips artifact-dependent checks with visible reasons if T-0021 outputs are absent in a clean checkout).
 
 ## Handoff
 

@@ -1,11 +1,11 @@
-# T-0008 — Static context-conditioned rANS backend
+# T-0011 — Static context-conditioned rANS backend
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
 
-Implement the static context-conditioned rANS backend: 32-bit state, normalized power-of-two per-context frequency tables serialized in coder metadata, reverse encode / forward decode, separate bypass stream and streaming decode. Follow-up tests are written in [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md); this ticket changes production code only.
+Implement the static context-conditioned rANS backend: 32-bit state, normalized power-of-two per-context frequency tables serialized in coder metadata, reverse encode / forward decode, separate bypass stream and streaming decode. Follow-up tests are written in [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md); this ticket changes production code only.
 
 ## Context
 
@@ -16,6 +16,7 @@ Implement the static context-conditioned rANS backend: 32-bit state, normalized 
 - `src/jpg_compress/entropy/rans.py`: rANS table normalization, serialization, reverse encode/forward decode, bypass stream and streaming decoder.
 - Deterministic compact metadata/table encoding and payload framing.
 - Pure symbol backend only; no pixel reads, context computation or mapper logic.
+- Wire the `rans` entropy ID into the existing single composition root (`cli/composition.py`) with `HybridTokenMapper`/`shared_causal`/rANS backend construction; other modules still must not construct concrete components.
 
 ## Requirements
 
@@ -30,11 +31,12 @@ Implement the static context-conditioned rANS backend: 32-bit state, normalized 
   - Deterministically frame range-coded bytes and bypass bytes in `payload` and record split lengths/bit counts in metadata; bypass bits do not enter rANS state.
 - Static table overhead (metadata bytes) must be accounted as part of the coder metadata section and benchmark size, never hidden or trimmed from reported compressed size.
 - All arithmetic integer-only; deterministic metadata/payload for identical inputs/settings; modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
+- Composition root wiring: resolve entropy ID `rans` with the hybrid-token mapper and shared context model, validate unknown/mismatched IDs clearly before coding, and keep construction exclusively in the composition root per [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md).
 
 ## Out of scope
 
 - Facade composition/metadata serialization, mappers/context model, adaptive range/Golomb-Rice backends, tANS exploration.
-- Tests; tests belong to [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md).
+- Tests; tests belong to [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md).
 
 ## Acceptance
 
@@ -46,7 +48,7 @@ Implement the static context-conditioned rANS backend: 32-bit state, normalized 
 
 ## Handoff
 
-- Production code only; do not add or modify tests (tests are written in [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md)).
+- Production code only; do not add or modify tests (tests are written in [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md)).
 - Read [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 - Cite governing ADR IDs in module docstrings; no imports from predictors/codecs/CLI/benchmark.
 - Report changed files and commands run in the format from [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if table serialization/framing details are ambiguous.
