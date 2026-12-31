@@ -25,10 +25,12 @@ Use the versioned `.mjc` container format:
 - payload length and payload bytes,
 - CRC32 over the payload.
 
-Model artifacts live under top-level `models/` with JSON metadata recording
-predictor name, version, training dataset files, random seed, hyperparameters
-and code references. The container references the model by ID/hash. Decoding
-without a matching artifact fails with a clear error.
+Model artifacts live under top-level `models/` as per-channel bundles
+(P-ADR-0004) with JSON metadata recording predictor name, version, training
+dataset files, random seed, hyperparameters and code references; artifact
+files use library-native serialization (CORE-ADR-0006). The container
+references the predictor method/bundle by ID/version/hash. Decoding without a
+matching artifact fails with a clear error.
 
 Benchmark reporting distinguishes compressed image size from model artifact
 size so both accounting views are visible. Component/version identifiers are

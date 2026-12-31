@@ -25,16 +25,22 @@ Implement a **context-conditioned linear/ridge regression predictor**.
   e.g. 8–32 contexts.
 - Training: fit ridge regression per context on dataset pixels; experiment
   with IRLS/L1/MAE objective and quantile regression based on literature.
+- Per-channel layout: train separate linear artifacts for G, R and B as a
+  bundle under predictor method `linear` (P-ADR-0004); each channel artifact
+  contains its context-specific regression coefficients.
 - Inference: determine context, dot product with quantized fixed-point weights,
   add MED, deterministic round/clamp.
-- Save weights and metadata under `models/`; train and evaluate only on the
-  provided dataset images per assignment constraint.
+- Save sklearn/joblib artifacts and metadata under `models/` (CORE-ADR-0006);
+  train and evaluate only on the provided dataset images per assignment
+  constraint.
 
 ## Consequences
 
 - Fast, small, deterministic model with strong baseline gains over MED.
 - Too many contexts overfit 24 images; tune context count and regularization.
 - Fixed-point quantization makes encoder/decoder predictions identical.
+- Produces 3 channel artifacts (one per color channel) bundled as one linear
+  predictor method; context regression heads live inside each artifact.
 - Serves as the classical linear-ML reference for tree and neural predictors.
 
 ## References

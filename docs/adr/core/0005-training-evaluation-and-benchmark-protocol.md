@@ -25,12 +25,15 @@ Benchmark matrix:
 
 1. Existing baselines: Raw PPM, PNG original, PNG optipng, JPG Q95, lossless
    JPEG, JPEG-LS.
-2. LOCO-I/MED predictor with Golomb-Rice baseline and with both primary entropy
-   coders.
-3. Each ML predictor with both rANS and adaptive range coder.
-4. Entropy ablation: identical residuals/contexts encoded by rANS vs range
-   coder vs optional Golomb-Rice.
+2. LOCO-I/MED predictor with all three entropy coders: rANS, adaptive range
+   coder and adaptive Golomb-Rice baseline.
+3. Each ML predictor method with all three entropy coders.
+4. Entropy ablation: identical predictor/contexts encoded by rANS vs adaptive
+   range coder vs adaptive Golomb-Rice (each backend uses its appropriate
+   residual representation from E-ADR-0003).
 5. Predictor ablation: same entropy coder with all predictors.
+6. This yields 12 custom codec combinations (`4 predictors × 3 entropy
+   coders`) plus the 6 existing baselines.
 
 Metrics:
 

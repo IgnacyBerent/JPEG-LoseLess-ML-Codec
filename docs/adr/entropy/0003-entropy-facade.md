@@ -5,9 +5,14 @@
 ## Context
 
 Residual representation and context selection are conceptually part of the
-entropy coding stage, but rANS and range coding must share them for a fair
-comparison. Putting image- or pixel-specific logic inside the low-level bit
-coder would make backends hard to reuse and test.
+entropy coding stage. Shared context modeling keeps entropy-coder comparisons
+fair, while the three entropy backends naturally use different symbol
+representations: rANS and adaptive range coding use hybrid token/sign/mantissa
+symbols, whereas JPEG-LS-style Golomb-Rice encodes a zigzag-mapped unsigned
+residual directly.
+
+Putting image- or pixel-specific logic inside a low-level bit coder would make
+backends hard to reuse and test.
 
 ## Decision
 
@@ -16,35 +21,43 @@ injected components:
 
 ```text
 EntropyCoder (facade)
-├── ResidualMapper
-├── ContextModel
-└── EntropyBackend (rANS or adaptive range)
+├── ResidualMapper (backend-appropriate representation)
+├── ContextModel (shared causal context)
+└── EntropyBackend (rANS | adaptive range | adaptive Golomb-Rice)
 ```
 
 Responsibilities:
 
 - **ResidualMapper**: deterministic invertible mapping between signed integer
-  residuals and `(token, sign, mantissa bits)`; owns zigzag/magnitude-class
-  encoding; no statistical state.
+  residuals and the backend's symbol representation; no statistical state.
+  Supported mappings:
+  - `ZigzagMapper` for adaptive Golomb-Rice: signed residual → nonnegative
+    integer via the LOCO-I/JPEG-LS zigzag order `0, -1, 1, -2, 2, ...`;
+  - `HybridTokenMapper` for rANS/adaptive range: residual → magnitude token,
+    sign bit and mantissa/raw bits.
 - **ContextModel**: computes an integer context id from already reconstructed
   causal pixels (quantized local gradients, activity/variance, optionally
-  cross-channel differences); same immutable logic runs in encoder and decoder.
-  Context count is bounded to control rANS table overhead; optional causal bias
-  correction can live here.
-- **EntropyBackend**: pure symbol coder over `(token, context)` using either
-  rANS (E-ADR-0001) or adaptive range coding (E-ADR-0002). It receives tokens
-  and contexts and produces/consumes bitstream plus bypass bits; it does not
-  read images.
+  cross-channel differences); same immutable logic runs in encoder and decoder
+  for all three backends. Context count is bounded to control rANS table
+  overhead; optional causal bias correction can live here.
+- **EntropyBackend**: pure symbol coder over the selected representation:
+  - rANS (E-ADR-0001) and adaptive range coding (E-ADR-0002) consume
+    `(token, context)` plus bypass bits;
+  - adaptive Golomb-Rice (E-ADR-0004) consumes zigzag unsigned residual plus
+    context and selects its adaptive `k`.
+  Backends do not read images.
 - **Facade**: exposes high-level encode/decode residual operations taking the
   reconstructed image buffer and position, calls context model and mapper,
   drives the injected backend, and serializes coder metadata needed for decode.
 
 Encoder can batch context computation for speed, but context math and residual
-representation are identical to decoder streaming calculations.
+representation match decoder streaming calculations exactly.
 
 ## Consequences
 
-- Both entropy backends share exact residual binarization and context ids.
+- All three entropy coders share exact context ids for a fair comparison.
+- rANS and adaptive range coding share exact hybrid token representation;
+  adaptive Golomb-Rice uses the classical zigzag integer representation.
 - Backend implementations stay pure and independently testable.
 - Swapping context model or mapper later requires no backend changes.
 - The decoder needs a streaming residual API because contexts depend on pixels

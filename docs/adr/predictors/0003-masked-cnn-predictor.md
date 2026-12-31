@@ -36,10 +36,13 @@ Use a **masked CNN predictor** as the neural predictor family.
   extended.
 - Loss: L1/MAE first; optionally compare Laplace/GMM negative log-likelihood or
   L2.
+- Per-channel layout: train separate masked CNNs for G, R and B as one
+  `masked_cnn` predictor bundle (P-ADR-0004).
 - Train on sampled causal patches from provided dataset; evaluate only on
   training images per assignment constraint.
 - Quantize weights/activations to fixed-point/integer inference for bit-exact
-  encode/decode; save artifact and metadata under `models/`.
+  encode/decode; save quantized state via `torch.save` and metadata under
+  `models/` (CORE-ADR-0006).
 - Raster-order sequential decoding initially; performance optimizations must
   preserve identical numerics and bitstream.
 
@@ -50,6 +53,7 @@ Use a **masked CNN predictor** as the neural predictor family.
 - Higher compute/implementation cost; CPU decoding may be slow, requiring small
   channels, batched causal evaluation or future parallel decoding optimization.
 - Fixed-point quantization required for deterministic lossless reconstruction.
+- Produces 3 channel artifacts bundled as one masked-CNN predictor method.
 - Directly supported by lossless-coding literature, unlike GBDT.
 
 ## References

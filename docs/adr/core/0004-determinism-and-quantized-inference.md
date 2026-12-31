@@ -25,6 +25,8 @@ For ML predictors:
 - masked CNN weights/activations are quantized to fixed-point/integer
   inference (or otherwise guaranteed bit-identical) after training;
 - tree ensembles use deterministic serialization and quantized leaf outputs;
+- quantized model state is saved with library-native serializers per
+  CORE-ADR-0006;
 - encoder batched inference and decoder sequential/wavefront inference must be
   verified to produce identical predictions;
 - rounding mode and tie behavior are documented and shared by encoder and

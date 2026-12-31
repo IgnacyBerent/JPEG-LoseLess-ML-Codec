@@ -37,9 +37,12 @@ Interfaces:
   - `finish() -> bytes`
   - `start_decoder(data, ...) -> None`
   - `decode_residual(reconstructed_image, position) -> int`
-- `ResidualMapper` maps signed residuals to tokens/raw bits and back.
-- `ContextModel` maps reconstructed causal pixels to a context id.
-- `EntropyBackend` is a pure symbol coder operating on `(token, context)`.
+- `ResidualMapper` maps signed residuals to the backend-appropriate symbol
+  representation and back (E-ADR-0003).
+- `ContextModel` maps reconstructed causal pixels to a context id shared by all
+  entropy backends.
+- `EntropyBackend` is a pure symbol coder (rANS, adaptive range coder or
+  adaptive Golomb-Rice).
 
 The codec owns traversal order, the reconstructed image buffer and pixel
 reconstruction. The entropy facade owns residual representation, context
@@ -47,7 +50,7 @@ assignment and bitstream state.
 
 Components are selected by stable IDs stored in the container header. Tests
 can inject stub predictors or stub entropy coders; benchmarks compose any
-predictor with either entropy backend.
+predictor with any of the three entropy backends.
 
 ## Consequences
 
@@ -55,8 +58,9 @@ predictor with either entropy backend.
   the codec loop or container format.
 - Encoder can batch computations for speed while the decoder uses streaming
   symbol decoding with contexts derived from reconstructed pixels.
-- Residual mapping and contexts are shared by all entropy backends, so
-  compression differences isolate the backend algorithm.
+- Contexts are shared by all entropy backends and rANS/adaptive range share
+  hybrid residual mapping, so compression differences isolate the backend
+  algorithm; adaptive Golomb-Rice uses its classical zigzag representation.
 - The composition root becomes the only place that constructs concrete
   implementations; components must not instantiate each other directly or rely
   on global state.
