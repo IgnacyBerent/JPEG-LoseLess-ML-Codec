@@ -1,4 +1,4 @@
-# P-ADR-0005 — Shared ML predictor target, features and interface contract
+# P-ADR-0006 — Shared ML predictor target, features and interface contract
 
 - **Category:** Predictor models
 
@@ -17,18 +17,18 @@ All ML predictors share the following contract:
 
 - **Target:** predict the correction to the MED/LOCO-I prediction:
   `target = actual_pixel - MED_prediction`; final prediction is
-  `MED_prediction + model_correction`, rounded and clamped per CORE-ADR-0004.
+  `MED_prediction + model_correction`, rounded and clamped per [C-ADR-0004](../core/C0004-determinism-and-quantized-inference.md).
 - **Features:** use the shared causal neighborhood and progressive `G → R → B`
-  channel layout from CORE-ADR-0002. Feature families include causal spatial
+  channel layout from [C-ADR-0002](../core/C0002-causal-traversal-and-channel-order.md). Feature families include causal spatial
   neighbors, local gradients/activity/variance, MED value and already-decoded
   previous-channel values. Each predictor ADR chooses its model-specific input
   shape/subset and model architecture, but must not redefine causality.
 - **Output:** one integer point prediction per subpixel (optional distribution
   heads may be explored only as an extension ADR).
-- **Training/evaluation:** follow CORE-ADR-0005 in-sample constraints and use
-  per-channel bundles per P-ADR-0004.
-- **Interface:** predictor is injected into codec per CORE-ADR-0001; quantized
-  deterministic inference per CORE-ADR-0004.
+- **Training/evaluation:** follow [C-ADR-0005](../core/C0005-training-evaluation-and-benchmark-protocol.md) in-sample constraints and use
+  per-channel bundles per [P-ADR-0005](P0005-per-channel-model-artifacts.md).
+- **Interface:** predictor is injected into codec per [C-ADR-0001](../core/C0001-codec-dependency-injection.md); quantized
+  deterministic inference per [C-ADR-0004](../core/C0004-determinism-and-quantized-inference.md).
 
 ## Consequences
 

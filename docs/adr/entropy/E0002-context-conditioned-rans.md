@@ -1,4 +1,4 @@
-# E-ADR-0001 — Context-conditioned rANS backend with hybrid integer coding
+# E-ADR-0002 — Context-conditioned rANS backend with hybrid integer coding
 
 - **Category:** Entropy coding
 
@@ -16,7 +16,7 @@ LOCO-ANS likewise optimizes JPEG-LS using ANS.
 ## Decision
 
 Use a **context-conditioned rANS backend** that consumes the shared
-`HybridTokenMapper` representation and `ContextModel` ids from E-ADR-0003.
+`HybridTokenMapper` representation and `ContextModel` ids from [E-ADR-0004](E0004-entropy-facade.md).
 
 - Entropy-code only the magnitude token with rANS using normalized per-context
   frequency tables; sign and mantissa bits use the mapper's raw/bypass stream.
@@ -36,7 +36,7 @@ pixels or own mapper/context logic.
 
 - Compression should approach arithmetic coding efficiency.
 - Two-pass encoder and frequency table header overhead must be included in size
-  measurements (CORE-ADR-0005).
+  measurements ([C-ADR-0005](../core/C0005-training-evaluation-and-benchmark-protocol.md)).
 - Reverse-order rANS encoding and forward decoding must be roundtrip-tested.
 - Raw bits and rANS tokens use separate logical streams for simplicity and
   determinism.

@@ -1,28 +1,30 @@
-# CORE-ADR-0006 — scikit-learn and PyTorch with library-native model serialization
+# C-ADR-0006 — scikit-learn and PyTorch with library-native model serialization
 
 - **Category:** Core
 
 ## Context
 
-The project uses scikit-learn for linear/ridge and gradient-boosted tree
-predictors and PyTorch for the masked CNN. Trained models must be saved under
-`models/`, loaded deterministically at encode/decode time, versioned, and
-mapped to channel artifacts (P-ADR-0004) while preserving bit-exact
-quantized inference (CORE-ADR-0004).
+Selected ML predictors ([P-ADR-0001](../predictors/P0001-selected-ml-predictors.md))
+use scikit-learn and PyTorch, with the method-to-library mapping defined there.
+Trained models must be saved under `models/`, loaded deterministically at
+encode/decode time, versioned, and mapped to channel artifacts
+([P-ADR-0005](../predictors/P0005-per-channel-model-artifacts.md)) while
+preserving bit-exact quantized inference
+([C-ADR-0004](C0004-determinism-and-quantized-inference.md)).
 
 ## Decision
 
-Use the libraries both for training and for artifact serialization:
+Use each library both for training and for artifact serialization:
 
-- **scikit-learn** (`sklearn`) for linear/ridge and GBDT models;
-  save/load artifacts with `joblib.dump` / `joblib.load`.
-- **PyTorch** (`torch`) for masked CNN training;
-  save model weights/state with `torch.save` and load with
-  `torch.load(..., weights_only=True)`.
+- scikit-learn-based selected predictors: save/load artifacts with `joblib.dump`
+  / `joblib.load`.
+- PyTorch-based selected predictor: save weights/state with `torch.save` and
+  load with `torch.load(..., weights_only=True)`.
 - Model architecture/hyperparameters, channel, predictor method, library
-  versions, dataset files, seed, quantization scales, and checksums live in
-  `metadata.json` next to the model files.
-- Post-training fixed-point/integer quantization (CORE-ADR-0004) is applied
+  versions, dataset files, seed, split/tuning metadata, quantization scales, and
+  checksums live in `metadata.json` next to the model files.
+- Post-training fixed-point/integer quantization
+  ([C-ADR-0004](C0004-determinism-and-quantized-inference.md)) is applied
   before final deployment artifacts are saved; quantized coefficients/tensors
   are stored through the library-native serializers and inference uses the
   deterministic integer path.

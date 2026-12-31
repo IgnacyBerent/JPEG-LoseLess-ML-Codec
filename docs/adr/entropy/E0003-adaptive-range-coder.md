@@ -1,4 +1,4 @@
-# E-ADR-0002 — Adaptive context-conditioned range coder backend
+# E-ADR-0003 — Adaptive context-conditioned range coder backend
 
 - **Category:** Entropy coding
 
@@ -13,7 +13,7 @@ close to ANS, and adaptive arithmetic coding is used in CALIC and modern codecs.
 
 Use an **adaptive context-conditioned range coder** as the second entropy
 backend, sharing the hybrid token/sign/mantissa representation and context ids
-from E-ADR-0003.
+from [E-ADR-0004](E0004-entropy-facade.md).
 
 - Per context, maintain adaptive frequencies over the small magnitude-token
   alphabet.

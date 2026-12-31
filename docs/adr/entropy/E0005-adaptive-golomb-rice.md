@@ -1,4 +1,4 @@
-# E-ADR-0004 — Adaptive Golomb-Rice baseline entropy backend
+# E-ADR-0005 — Adaptive Golomb-Rice baseline entropy backend
 
 - **Category:** Entropy coding
 
@@ -21,7 +21,7 @@ Implement **adaptive context-conditioned Golomb-Rice** as the third entropy
 backend baseline.
 
 - Use the shared `ContextModel` ids, optional bias correction, and
-  `ZigzagMapper` representation from E-ADR-0003.
+  `ZigzagMapper` representation from [E-ADR-0004](E0004-entropy-facade.md).
 - Per context maintain running residual magnitude statistics (JPEG-LS-style
   `A`/`N` accumulators) and derive the Golomb-Rice parameter `k` adaptively.
 - Encode each mapped integer with Golomb-Rice: unary quotient plus `k` low

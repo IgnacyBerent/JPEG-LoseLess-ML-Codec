@@ -1,4 +1,4 @@
-# CORE-ADR-0004 — Deterministic fixed-point ML inference for bit-exact decoding
+# C-ADR-0004 — Deterministic fixed-point ML inference for bit-exact decoding
 
 - **Category:** Core
 
@@ -18,16 +18,18 @@ predicted = clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)
 residual = actual - predicted
 ```
 
-For ML predictors, deployment artifacts use fixed-point/integer inference:
+For selected ML predictors
+([P-ADR-0001](../predictors/P0001-selected-ml-predictors.md)), deployment
+artifacts must use fixed-point/integer inference or otherwise be proven
+bit-identical across encoder and decoder. Model-specific quantization settings
+are defined in each predictor ADR; common rules:
 
-- linear/ridge weights and bias are quantized to fixed-point integers after
-  training;
-- masked CNN weights/activations are quantized to fixed-point/integer
-  inference after training;
-- tree ensembles use quantized leaf outputs;
+- quantized model state is persisted per
+  [C-ADR-0006](C0006-ml-libraries-and-model-serialization.md);
 - rounding mode and tie behavior are documented and shared by encoder and
   decoder;
-- quantized state is persisted per CORE-ADR-0006.
+- encoder batched inference and decoder sequential/wavefront inference must use
+  the same numeric path.
 
 Determinism tests:
 
@@ -38,7 +40,7 @@ Determinism tests:
 
 ## Consequences
 
-- Predictions are reproducible across runs and platforms on Python integer/NumPy
+- Predictions are reproducible across runs and platforms on integer/NumPy
   operations.
 - Quantization slightly changes prediction accuracy compared with float
   inference; measure this as part of model evaluation.
@@ -49,7 +51,6 @@ Determinism tests:
 - Weinberger, Seroussi, Sapiro, *The LOCO-I Lossless Image Compression
   Algorithm*, IEEE TIP, 2000 (integer reconstruction and residual coding).
 - Rhee et al., *A Learned Pixel-by-Pixel Lossless Image Compression Method with
-  59K Parameters and Parallel Decoding*, arXiv:2212.01185, 2022 (masked CNN
-  probability modeling for lossless coding).
+  59K Parameters and Parallel Decoding*, arXiv:2212.01185, 2022.
 - Alakuijala et al., *The JPEG XL Image Coding System*, arXiv:2506.05987, 2025
   (integer bitstream state and deterministic entropy coding).

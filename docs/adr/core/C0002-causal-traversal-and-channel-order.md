@@ -1,4 +1,4 @@
-# CORE-ADR-0002 — Causal raster traversal and progressive G→R→B channel order
+# C-ADR-0002 — Causal raster traversal and progressive G→R→B channel order
 
 - **Category:** Core
 

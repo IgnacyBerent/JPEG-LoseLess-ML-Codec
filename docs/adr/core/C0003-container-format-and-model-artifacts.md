@@ -1,4 +1,4 @@
-# CORE-ADR-0003 — Versioned container header references external model artifacts
+# C-ADR-0003 — Versioned container header references external model artifacts
 
 - **Category:** Core
 
@@ -21,12 +21,12 @@ Use the versioned `.mjc` container format:
 - image metadata: width, height, channels, bit depth,
 - component IDs: predictor, context model, entropy coder,
 - model artifact ID, version and content hash when a predictor requires one,
-- coder-specific metadata section (e.g. rANS context histograms),
+- coder-specific metadata section (e.g. probability tables/histograms),
 - payload length and payload bytes,
 - CRC32 over the payload.
 
 Model artifacts live under top-level `models/` as per-channel bundles
-(P-ADR-0004); metadata and serialization are defined in CORE-ADR-0006. The
+([P-ADR-0005](../predictors/P0005-per-channel-model-artifacts.md)); metadata and serialization are defined in [C-ADR-0006](C0006-ml-libraries-and-model-serialization.md). The
 container references the predictor method/bundle by ID/version/hash. Decoding
 without a matching artifact fails with a clear error. Component/version
 identifiers are validated before decoding.
