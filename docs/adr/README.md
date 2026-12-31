@@ -22,6 +22,7 @@ file under a category folder with category-prefixed numbering.
 | [C-ADR-0005](core/C0005-training-evaluation-and-benchmark-protocol.md) | [Training, evaluation and benchmark protocol](core/C0005-training-evaluation-and-benchmark-protocol.md)      |
 | [C-ADR-0006](core/C0006-ml-libraries-and-model-serialization.md) | [ML libraries and model serialization](core/C0006-ml-libraries-and-model-serialization.md)                   |
 | [C-ADR-0007](core/C0007-edge-validation-and-trusted-contracts.md) | [Edge validation boundaries and trusted contracts](core/C0007-edge-validation-and-trusted-contracts.md) |
+| [C-ADR-0008](core/C0008-composition-session-and-codec-lifecycle.md) | [Per-run composition sessions and codec lifecycle](core/C0008-composition-session-and-codec-lifecycle.md) |
 
 ### Entropy
 

@@ -54,6 +54,9 @@ selected predictor with any selected entropy backend.
 - The composition root becomes the only place that constructs concrete
   implementations; components must not instantiate each other directly or rely
   on global state.
+- A per-run composition session caches prepared codec graphs by immutable
+  selection key for sequential stream reuse; see
+  [C-ADR-0008](C0008-composition-session-and-codec-lifecycle.md).
 
 ## References
 

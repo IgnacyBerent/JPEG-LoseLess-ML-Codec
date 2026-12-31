@@ -2,6 +2,7 @@ import importlib
 from pathlib import Path
 
 import pytest
+from pytest_mock import MockerFixture
 
 from jpg_compress.cli.main import main
 
@@ -45,6 +46,43 @@ def test_main_compress_constructs_validated_request_and_calls_compress_file_pass
     )
 
     assert calls == [(source, output, "linear", "range", str(model))]
+
+
+def test_main_compress_rejects_explicit_model_for_loco_i_before_file_or_codec_work_fails(
+    mocker: MockerFixture,
+    tmp_path: Path,
+) -> None:
+    read_image = mocker.patch(
+        "jpg_compress.cli.application.read_image",
+        side_effect=AssertionError("image must not be read"),
+    )
+    construct_codec = mocker.patch(
+        "jpg_compress.cli.composition.Codec",
+        side_effect=AssertionError("codec must not be constructed"),
+    )
+    source = tmp_path / "missing.ppm"
+    output = tmp_path / "must-not-exist.mjc"
+    model = tmp_path / "models" / "linear" / "v1"
+
+    with pytest.raises(ValueError, match="requires no model"):
+        main(
+            [
+                "compress",
+                str(source),
+                "-o",
+                str(output),
+                "--predictor",
+                "loco_i",
+                "--entropy",
+                "golomb_rice",
+                "--model",
+                str(model),
+            ]
+        )
+
+    read_image.assert_not_called()
+    construct_codec.assert_not_called()
+    assert not output.exists()
 
 
 @pytest.mark.parametrize(

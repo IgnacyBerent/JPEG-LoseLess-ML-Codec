@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from jpg_compress.codecs.own import compress_file, decompress_file
+from jpg_compress.cli.application import compress_file, decompress_file
 from jpg_compress.format import read_container
 from jpg_compress.utils.images import read_ppm
 from tests.factories import DEFAULT_SEED, build_image, write_ppm

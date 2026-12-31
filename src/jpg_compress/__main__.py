@@ -1,4 +1,4 @@
-from jpg_compress.cli import main
+from jpg_compress.cli.main import main
 
 if __name__ == "__main__":
     main()
