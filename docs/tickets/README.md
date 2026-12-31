@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0006](T-0006-adaptive-golomb-rice-backend.md) | Adaptive Golomb-Rice backend and pure EntropyBackend protocol | implementation |
-| [T-0006-T](T-0006-T-adaptive-golomb-rice-backend.md) | Tests for adaptive Golomb-Rice backend and backend protocol | tests |
 | [T-0007](T-0007-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation |
 | [T-0007-T](T-0007-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests |
 | [T-0008](T-0008-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation |

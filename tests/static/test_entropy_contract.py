@@ -7,13 +7,23 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "jpg_compress"
 MAPPERS_MODULE = SRC / "entropy" / "mappers.py"
 CONTEXT_MODULE = SRC / "entropy" / "context.py"
+BASE_MODULE = SRC / "entropy" / "base.py"
+GOLOMB_RICE_MODULE = SRC / "entropy" / "golomb_rice.py"
 
 EXPECTED_MAPPER_IDS = {
     "ZIGZAG_MAPPER_ID": "zigzag",
     "HYBRID_TOKEN_MAPPER_ID": "hybrid_token",
 }
+EXPECTED_BACKEND_IDS = {
+    "GOLOMB_RICE_BACKEND_ID": "golomb_rice",
+    "GOLOMB_RICE_MAPPER_ID": "zigzag",
+}
 EXPECTED_CONTEXT_MODEL_ID = "shared_causal"
 GOVERNING_ADRS = {
+    "base": (
+        BASE_MODULE,
+        ("E-ADR-0001", "E-ADR-0004", "E-ADR-0005"),
+    ),
     "mappers": (
         MAPPERS_MODULE,
         ("C-ADR-0004", "E-ADR-0001", "E-ADR-0004"),
@@ -22,10 +32,16 @@ GOVERNING_ADRS = {
         CONTEXT_MODULE,
         ("C-ADR-0002", "C-ADR-0004", "E-ADR-0001", "E-ADR-0004"),
     ),
+    "golomb_rice": (
+        GOLOMB_RICE_MODULE,
+        ("E-ADR-0001", "E-ADR-0004", "E-ADR-0005"),
+    ),
 }
 MODULE_PATHS = {
+    "base": BASE_MODULE,
     "mappers": MAPPERS_MODULE,
     "context": CONTEXT_MODULE,
+    "golomb_rice": GOLOMB_RICE_MODULE,
 }
 FORBIDDEN_IMPORT_ROOTS = frozenset({"predictors", "codecs", "cli", "benchmark"})
 REQUIRED_CAUSAL_HELPERS = frozenset({"extract_causal_neighborhood", "extract_causal_plane"})
@@ -113,6 +129,17 @@ def test_mapper_stable_ids_are_module_level_final_wire_constants() -> None:
     assignments = _module_final_assignments(MAPPERS_MODULE)
 
     for name, expected_value in EXPECTED_MAPPER_IDS.items():
+        assert name in assignments, f"{name} must be a module-level Final constant"
+        value = assignments[name].value
+        assert isinstance(value, ast.Constant)
+        assert value.value == expected_value
+
+
+@pytest.mark.static
+def test_golomb_rice_stable_ids_are_module_level_final_wire_constants() -> None:
+    assignments = _module_final_assignments(GOLOMB_RICE_MODULE)
+
+    for name, expected_value in EXPECTED_BACKEND_IDS.items():
         assert name in assignments, f"{name} must be a module-level Final constant"
         value = assignments[name].value
         assert isinstance(value, ast.Constant)
