@@ -72,6 +72,10 @@ disallow_untyped_calls = false
 [tool.pytest.ini_options]
 addopts = "--strict-markers --strict-config --random"
 testpaths = ["tests"]
+markers = [
+    "static: AST/inventory scans of the source tree and project files",
+    "integration: real tools, dataset, CLI, models, training smoke or benchmarks",
+]
 
 [tool.coverage.run]
 source = ["jpg_compress"]

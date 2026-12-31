@@ -21,7 +21,7 @@ Ticket files are immutable descriptions. Never edit a ticket file to fit an impl
 ## Selection and dependency order
 
 1. Read the [index](../../../docs/tickets/README.md) and pick the lowest-ID open ticket whose `Depends on` tickets are all closed (removed from the index). If the user named a ticket, verify its dependencies are closed; if not, stop and report the blocking dependencies rather than starting out of order.
-2. Move in dependency order. Implementation tickets precede their paired `T-NNNN-T` test ticket; [T-0001](../../../docs/tickets/T-0001-test-harness-and-ci.md) is standalone test infrastructure with no `-T` ticket.
+2. Move in dependency order. Implementation tickets precede their paired `T-NNNN-T` test ticket; standalone test-infrastructure tickets have no `-T` ticket.
 3. Do not start a ticket while any dependency is still open in the index. Do not combine unrelated tickets.
 
 ## Implementation handoff
@@ -29,7 +29,7 @@ Ticket files are immutable descriptions. Never edit a ticket file to fit an impl
 Spawn one implementation subagent with the implementation ticket:
 
 - The subagent reads the ticket, its linked ADRs and the standards (`docs/standards/*`) before editing.
-- Scope is production code/configuration only for implementation tickets. Do not write new tests or modify test files (the sole exception is [T-0001](../../../docs/tickets/T-0001-test-harness-and-ci.md), whose scope is test infrastructure, configuration and CI). Do not modify ADRs, standards, other tickets or unrelated configs. [T-0019](../../../docs/tickets/T-0019-train-artifacts-and-full-benchmark.md) is the operational ticket allowed to generate model artifacts, results and report documentation within its ticket scope.
+- Scope is production code/configuration only for implementation tickets. Do not write new tests or modify test files (the sole exception is a standalone test-infrastructure ticket, whose scope is test infrastructure, configuration and CI). Do not modify ADRs, standards, other tickets or unrelated configs. [T-0019](../../../docs/tickets/T-0019-train-artifacts-and-full-benchmark.md) is the operational ticket allowed to generate model artifacts, results and report documentation within its ticket scope.
 - Cite governing ADR IDs in every module docstring implementing a decision, use relative Markdown links in documentation, and keep ADR rationale in the ADRs rather than duplicating it.
 - Implement only the ticket's `In scope`/`Requirements`; respect `Out of scope`. Do not expand scope, refactor unrelated code or change fixed protocol values/grids/seeds.
 - Run the existing checks listed in the ticket `Acceptance` (format, lint, type check, existing unit/static tests; integration only when the ticket calls for it and prerequisites exist).
@@ -52,17 +52,17 @@ After implementation is ready (or for a standalone `-T` request), spawn a separa
 3. Re-run the relevant tests/checks and repeat the implementation↔testing handoff until the `-T` ticket is green.
 4. No weakening tests, no silent skips, no expected-failure markers for real defects. If the ticket scope/contract is ambiguous, if the ticket contradicts an ADR/standard, or the loop stalls on a design decision, stop and ask the user.
 
-For [T-0001](../../../docs/tickets/T-0001-test-harness-and-ci.md), run its self-contained acceptance checks directly (it has no separate `-T` ticket).
+For a standalone test-infrastructure ticket, run its self-contained acceptance checks directly (it has no separate `-T` ticket).
 
 ## Closeout
 
-Only after the implementation ticket and its paired `-T` ticket (or T-0001) are green:
+Only after the implementation ticket and its paired `-T` ticket (or standalone ticket) are green:
 
 1. Create branch `ticket/T-NNNN-<slug>` from the current accepted base (stack from the latest accepted ticket branch or `main`). Ensure the working tree contains only this ticket's accepted changes.
 2. Commit implementation and tests separately with brief messages:
    - `T-NNNN: <brief what was implemented>`
    - `T-NNNN-T: add tests for <brief behavior>`
-   - T-0001 has only its test-infrastructure commit `T-0001: <brief what was implemented>`.
+   - A standalone test-infrastructure ticket has only its test-infrastructure commit `T-NNNN: <brief what was implemented>`.
    Include affected ADR IDs in each commit body and link the ticket as appropriate.
 3. Remove the completed ticket(s) on the same branch/merge request: delete the implementation and `-T` ticket file(s), remove their rows from the [ticket index](../../../docs/tickets/README.md), and update any remaining dependency references so no links break. Commit this removal in the same branch/merge request that implements the ticket — completed tickets must not be left behind in `docs/tickets/`.
 4. Do not push unless the user explicitly asks. Reopened bugs are fixed and committed on the same branch; restore/reopen the ticket file and index row if needed and follow the bug loop again.
@@ -78,7 +78,7 @@ Changed files: <paths>
 Summary: <scope implemented, ADR IDs cited in module docstrings>
 Commands run:
 - `<command>` -> <pass/fail and key output>
-Tests: not added/modified (deferred to T-NNNN-T; or T-0001 test-infrastructure scope)
+Tests: not added/modified (deferred to T-NNNN-T; or standalone test-infrastructure scope)
 Blockers/ambiguities: <none or details>
 ```
 
