@@ -100,6 +100,34 @@ def test_custom_codec_golden_payload_and_metadata_roundtrip_is_bit_exact_passes(
     np.testing.assert_array_equal(decoded, image)
 
 
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (
+            _GOLDEN_ENCODED_PAYLOAD[: len(_GOLDEN_ENCODED_PAYLOAD) // 2],
+            "truncated or overrun",
+        ),
+        (
+            bytes([_GOLDEN_ENCODED_PAYLOAD[0] ^ 0x01]) + _GOLDEN_ENCODED_PAYLOAD[1:],
+            "outside alphabet size 511",
+        ),
+        (
+            _GOLDEN_ENCODED_PAYLOAD[:-1] + bytes([_GOLDEN_ENCODED_PAYLOAD[-1] ^ 0xFF]),
+            "Decoded sample out of range",
+        ),
+    ],
+    ids=["truncated", "out-of-alphabet-symbol", "out-of-range-sample"],
+)
+def test_codec_decode_rejects_corrupted_or_truncated_golden_payload_fails(
+    payload: bytes,
+    message: str,
+) -> None:
+    codec = build_codec("loco_i", "golomb_rice", "shared_causal")
+
+    with pytest.raises(ValueError, match=message):
+        codec.decode(payload, _GOLDEN_CODER_METADATA, 2, 2)
+
+
 def test_encode_image_writes_golden_payload_and_metadata_container_passes(tmp_path: Path) -> None:
     image = build_image(height=2, width=2, seed=DEFAULT_SEED)
     first_path = tmp_path / "first.mjc"

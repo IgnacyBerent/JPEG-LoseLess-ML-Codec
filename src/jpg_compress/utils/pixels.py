@@ -18,7 +18,7 @@ in-bounds previous-channel coordinates always return that channel's sample.
 """
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, Self
 
 import numpy as np
@@ -64,13 +64,15 @@ class ImageSpec:
 
     Created once at the public codec boundary from a canonical buffer or from
     validated container dimensions; internal traversal code can reuse the
-    trusted values without re-deriving shape or sample bounds.
+    precomputed trusted values without re-deriving shape or sample bounds.
     """
 
     width: int
     height: int
     channels: int = CHANNEL_COUNT
     bit_depth: int = DEFAULT_BIT_DEPTH
+    max_sample: int = field(init=False)
+    fallback: int = field(init=False)
 
     def __post_init__(self) -> None:
         if self.channels != CHANNEL_COUNT:
@@ -83,16 +85,8 @@ class ImageSpec:
                 f"Image dimensions must be positive; got ({self.height}, {self.width})."
             )
         validate_bit_depth(self.bit_depth)
-
-    @property
-    def max_sample(self) -> int:
-        """Return the inclusive maximum sample ``(1 << bit_depth) - 1``."""
-        return (1 << self.bit_depth) - 1
-
-    @property
-    def fallback(self) -> int:
-        """Return the fixed out-of-bounds sample ``1 << (bit_depth - 1)``."""
-        return boundary_fallback(self.bit_depth)
+        object.__setattr__(self, "max_sample", (1 << self.bit_depth) - 1)
+        object.__setattr__(self, "fallback", 1 << (self.bit_depth - 1))
 
     @classmethod
     def from_buffer(
@@ -265,6 +259,62 @@ def iter_channel_traversal(height: int, width: int, channel: int) -> Iterator[Cu
     for row in range(height):
         for col in range(width):
             yield (channel, row, col)
+
+
+def extract_causal_quad_trusted(
+    buffer: np.ndarray,
+    channel: int,
+    row: int,
+    col: int,
+    *,
+    fallback: int,
+) -> tuple[int, int, int, int]:
+    """Read the four standard causal neighbors without boundary validation.
+
+    Internal hot-path helper for callers that already validated the canonical
+    buffer, cursor and bit depth at the codec boundary. Returns
+    ``(left, north, north_west, north_east)`` in the shared order used by the
+    LOCO-I and shared causal context models.
+    """
+    width = buffer.shape[1]
+    if row > 0 and 0 < col < width - 1:
+        return (
+            int(buffer[row, col - 1, channel]),
+            int(buffer[row - 1, col, channel]),
+            int(buffer[row - 1, col - 1, channel]),
+            int(buffer[row - 1, col + 1, channel]),
+        )
+    left = int(buffer[row, col - 1, channel]) if col > 0 else fallback
+    north = int(buffer[row - 1, col, channel]) if row > 0 else fallback
+    north_west = int(buffer[row - 1, col - 1, channel]) if row > 0 and col > 0 else fallback
+    north_east = int(buffer[row - 1, col + 1, channel]) if row > 0 and col + 1 < width else fallback
+    return left, north, north_west, north_east
+
+
+def extract_causal_neighborhood_trusted(
+    buffer: np.ndarray,
+    channel: int,
+    row: int,
+    col: int,
+    offsets: Sequence[SpatialOffset],
+    *,
+    fallback: int,
+) -> tuple[int, ...]:
+    """Read strictly causal spatial neighbors without validation or dispatch.
+
+    Internal helper for trusted callers that already validated the canonical
+    buffer, cursor, channel and spatial offsets at the codec boundary.
+    """
+    height, width = buffer.shape[0], buffer.shape[1]
+    samples: list[int] = []
+    for dr, dc in offsets:
+        target_row = row + dr
+        target_col = col + dc
+        if 0 <= target_row < height and 0 <= target_col < width:
+            samples.append(int(buffer[target_row, target_col, channel]))
+        else:
+            samples.append(fallback)
+    return tuple(samples)
 
 
 def extract_causal_sample(

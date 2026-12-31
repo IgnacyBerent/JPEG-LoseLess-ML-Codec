@@ -23,7 +23,9 @@ from jpg_compress.utils.pixels import (
     boundary_fallback,
     canonical_to_rgb,
     extract_causal_neighborhood,
+    extract_causal_neighborhood_trusted,
     extract_causal_plane,
+    extract_causal_quad_trusted,
     extract_causal_sample,
     iter_channel_traversal,
     iter_traversal,
@@ -309,6 +311,71 @@ def test_traversal_fails_for_invalid_dimensions(height: int, width: int) -> None
 def test_channel_traversal_fails_for_invalid_channel(channel: int) -> None:
     with pytest.raises(ValueError, match="Channel index must be in \\[0, 3\\)"):
         list(iter_channel_traversal(2, 2, channel))
+
+
+@pytest.mark.parametrize(
+    ("height", "width"),
+    [(4, 5), (1, 1), (2, 2), (1, 5), (5, 1)],
+    ids=["interior-and-boundary", "tiny-1x1", "tiny-2x2", "single-row", "single-column"],
+)
+def test_trusted_causal_extraction_helpers_match_public_helpers_passes(
+    height: int,
+    width: int,
+) -> None:
+    buffer = build_image(height=height, width=width, seed=DEFAULT_SEED)
+    fallback = boundary_fallback()
+
+    for cursor in iter_traversal(height, width):
+        channel, row, col = cursor
+        assert extract_causal_quad_trusted(
+            buffer,
+            channel,
+            row,
+            col,
+            fallback=fallback,
+        ) == extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS[:4])
+        assert extract_causal_neighborhood_trusted(
+            buffer,
+            channel,
+            row,
+            col,
+            STANDARD_OFFSETS,
+            fallback=fallback,
+        ) == extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS)
+
+
+@pytest.mark.parametrize(
+    "extract",
+    [
+        lambda buffer: extract_causal_sample(buffer, (CHANNEL_G, 0, 0), LEFT),
+        lambda buffer: extract_causal_neighborhood(buffer, (CHANNEL_G, 0, 0)),
+        lambda buffer: extract_causal_plane(buffer, CHANNEL_G),
+    ],
+    ids=["sample", "neighborhood", "plane"],
+)
+def test_public_causal_helpers_reject_malformed_buffer_fails(
+    extract: Callable[[np.ndarray], object],
+) -> None:
+    malformed = [[[0, 0, 0]]]
+    with pytest.raises(TypeError, match=r"must be a numpy\.ndarray"):
+        extract(cast(np.ndarray, malformed))
+
+
+@pytest.mark.parametrize(
+    "extract",
+    [
+        lambda buffer, cursor: extract_causal_sample(buffer, cursor, LEFT),
+        lambda buffer, cursor: extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS),
+    ],
+    ids=["sample", "neighborhood"],
+)
+def test_public_causal_helpers_reject_invalid_cursor_fails(
+    extract: Callable[[np.ndarray, tuple[int, int, int]], object],
+) -> None:
+    buffer = build_image(height=2, width=2, seed=DEFAULT_SEED)
+
+    with pytest.raises(ValueError, match=r"outside a 2x2 image"):
+        extract(buffer, (CHANNEL_G, 2, 0))
 
 
 def test_causal_neighborhood_reads_standard_offsets_without_sentinel() -> None:

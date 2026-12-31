@@ -18,8 +18,9 @@ every :meth:`Codec.encode` and :meth:`Codec.decode` enters a fresh stream that
 resets injected per-stream state, and concurrent/reentrant use is rejected.
 """
 
+from collections.abc import Callable
 from threading import Lock
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 import numpy as np
 
@@ -81,6 +82,18 @@ class Codec:
         self._entropy = entropy
         self._bit_depth = validate_bit_depth(bit_depth)
         self._stream_lock = Lock()
+        self._predict: Callable[..., int] = cast(
+            Callable[..., int],
+            getattr(predictor, "predict_trusted", predictor.predict),
+        )
+        self._encode_residual: Callable[[int, np.ndarray, int, int, int], None] = cast(
+            Callable[[int, np.ndarray, int, int, int], None],
+            getattr(entropy, "_encode_residual_trusted", entropy.encode_residual),
+        )
+        self._decode_residual: Callable[[np.ndarray, int, int, int], int] = cast(
+            Callable[[np.ndarray, int, int, int], int],
+            getattr(entropy, "_decode_residual_trusted", entropy.decode_residual),
+        )
 
     @property
     def bit_depth(self) -> int:
@@ -128,16 +141,19 @@ class Codec:
         try:
             reconstructed = spec.allocate_buffer()
             self._entropy.begin_encoder()
+            predictor_predict = self._predict
+            encode_residual = self._encode_residual
+            bit_depth = self._bit_depth
             for cursor in iter_traversal(spec.height, spec.width):
                 channel, row, col = cursor
-                predicted = self._predictor.predict(
+                predicted = predictor_predict(
                     reconstructed,
                     cursor,
-                    bit_depth=self._bit_depth,
+                    bit_depth=bit_depth,
                 )
                 actual = int(image[row, col, channel])
                 residual = int(compute_residual(actual, predicted))
-                self._entropy.encode_residual(
+                encode_residual(
                     residual,
                     reconstructed,
                     channel,
@@ -187,14 +203,17 @@ class Codec:
             self._entropy.start_decoder(payload, coder_metadata)
             reconstructed = spec.allocate_buffer()
             maximum = spec.max_sample
+            predictor_predict = self._predict
+            decode_residual = self._decode_residual
+            bit_depth = self._bit_depth
             for cursor in iter_traversal(spec.height, spec.width):
                 channel, row, col = cursor
-                predicted = self._predictor.predict(
+                predicted = predictor_predict(
                     reconstructed,
                     cursor,
-                    bit_depth=self._bit_depth,
+                    bit_depth=bit_depth,
                 )
-                decoded_residual = self._entropy.decode_residual(
+                decoded_residual = decode_residual(
                     reconstructed,
                     channel,
                     row,

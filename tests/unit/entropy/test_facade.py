@@ -136,6 +136,51 @@ class _RecordingMapper:
         return self._decode(symbol, sign, mantissa)
 
 
+class _PublicOnlyMapper:
+    def __init__(self, mapper: ZigzagMapper | HybridTokenMapper) -> None:
+        self._mapper = mapper
+
+    @property
+    def mapper_id(self) -> str:
+        return self._mapper.mapper_id
+
+    def encode(self, residual: int) -> object:
+        return self._mapper.encode(residual)
+
+    def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
+        if isinstance(self._mapper, ZigzagMapper):
+            return self._mapper.decode(symbol)
+        return self._mapper.decode(symbol, sign, mantissa)
+
+
+class _PublicOnlyGolombRiceBackend:
+    def __init__(self) -> None:
+        self._backend = GolombRiceBackend()
+        self.backend_id = self._backend.backend_id
+        self.mapper_id = self._backend.mapper_id
+
+    def start_encoder(self, context_count: int, alphabet_size: int) -> None:
+        self._backend.start_encoder(context_count, alphabet_size)
+
+    def encode_symbol(self, symbol: int, context: int) -> None:
+        self._backend.encode_symbol(symbol, context)
+
+    def encode_bypass(self, value: int, nbits: int) -> None:
+        self._backend.encode_bypass(value, nbits)
+
+    def finish(self) -> tuple[bytes, bytes]:
+        return self._backend.finish()
+
+    def start_decoder(self, coder_metadata: bytes, payload: bytes) -> None:
+        self._backend.start_decoder(coder_metadata, payload)
+
+    def decode_symbol(self, context: int) -> int:
+        return self._backend.decode_symbol(context)
+
+    def decode_bypass(self, nbits: int) -> int:
+        return self._backend.decode_bypass(nbits)
+
+
 class _RecordingContextModel(ContextModel):
     def __init__(self, *, bias_correction: bool = False) -> None:
         super().__init__(bias_correction=bias_correction)
@@ -186,6 +231,13 @@ def _hybrid_mapper() -> _RecordingMapper:
         mapper.encode,
         mapper.decode,
     )
+
+
+class _ZeroTokenPayloadMapper(HybridTokenMapper):
+    def decode(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
+        if token == 0:
+            return super().decode(0, 1, 0)
+        return super().decode(token, sign, mantissa)
 
 
 def _real_facade(*, bias_correction: bool | None = None) -> EntropyCoderFacade:
@@ -1031,6 +1083,106 @@ def test_representative_residuals_roundtrip_through_golomb_rice_zigzag_passes() 
     assert decoded == residuals
 
 
+@pytest.mark.parametrize("bias_enabled", [0, 1], ids=["plain", "bias"])
+def test_facade_trusted_mapper_and_backend_paths_match_public_paths_passes(
+    bias_enabled: int,
+) -> None:
+    bias_correction = bool(bias_enabled)
+    buffer = build_image(height=4, width=4, seed=DEFAULT_SEED)
+    residuals = [
+        int(value)
+        for value in build_residual_stream(
+            shape=(buffer.shape[0] * buffer.shape[1] * 3,),
+            seed=DEFAULT_SEED,
+            low=-MAX_RESIDUAL,
+            high=MAX_RESIDUAL,
+        )
+    ]
+    trusted = EntropyCoderFacade(
+        ZigzagMapper(),
+        ContextModel(bias_correction=bias_correction),
+        GolombRiceBackend(),
+        bias_correction=bias_correction,
+    )
+    public = EntropyCoderFacade(
+        _PublicOnlyMapper(ZigzagMapper()),
+        ContextModel(bias_correction=bias_correction),
+        _PublicOnlyGolombRiceBackend(),
+        bias_correction=bias_correction,
+    )
+
+    trusted_payload, trusted_metadata = _encode_facade(trusted, residuals, buffer)
+    public_payload, public_metadata = _encode_facade(public, residuals, buffer)
+
+    assert (trusted_payload, trusted_metadata) == (public_payload, public_metadata)
+    assert _decode_facade(trusted, trusted_payload, trusted_metadata, buffer) == residuals
+    assert _decode_facade(public, public_payload, public_metadata, buffer) == residuals
+
+
+def test_facade_trusted_hybrid_mapper_path_matches_public_methods_passes() -> None:
+    buffer = build_image(height=2, width=3, seed=DEFAULT_SEED)
+    residuals = [
+        int(value)
+        for value in build_residual_stream(
+            shape=(buffer.shape[0] * buffer.shape[1] * 3,),
+            seed=DEFAULT_SEED,
+            low=-MAX_RESIDUAL,
+            high=MAX_RESIDUAL,
+        )
+    ]
+    tokens = [HybridTokenMapper().encode(residual) for residual in residuals]
+    decode_symbols = [token.token for token in tokens]
+    decode_bypass_values: list[int] = []
+    for token in tokens:
+        if token.token == 0:
+            continue
+        decode_bypass_values.append(token.sign)
+        if token.token > 1:
+            decode_bypass_values.append(token.mantissa)
+
+    trusted_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
+    public_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
+    trusted = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), trusted_backend)
+    public = EntropyCoderFacade(
+        _PublicOnlyMapper(HybridTokenMapper()),
+        ContextModel(),
+        public_backend,
+    )
+
+    trusted_payload, trusted_metadata = _encode_facade(trusted, residuals, buffer)
+    public_payload, public_metadata = _encode_facade(public, residuals, buffer)
+
+    assert (trusted_payload, trusted_metadata) == (public_payload, public_metadata)
+    assert trusted_backend.events == public_backend.events
+
+    trusted_decode_backend = _RecordingBackend(
+        RANGE_BACKEND_ID,
+        HYBRID_TOKEN_MAPPER_ID,
+        decode_symbols=decode_symbols,
+        decode_bypass_values=decode_bypass_values,
+    )
+    public_decode_backend = _RecordingBackend(
+        RANGE_BACKEND_ID,
+        HYBRID_TOKEN_MAPPER_ID,
+        decode_symbols=decode_symbols,
+        decode_bypass_values=decode_bypass_values,
+    )
+    trusted_decoder = EntropyCoderFacade(
+        HybridTokenMapper(),
+        ContextModel(),
+        trusted_decode_backend,
+    )
+    public_decoder = EntropyCoderFacade(
+        _PublicOnlyMapper(HybridTokenMapper()),
+        ContextModel(),
+        public_decode_backend,
+    )
+
+    assert _decode_facade(trusted_decoder, trusted_payload, trusted_metadata, buffer) == residuals
+    assert _decode_facade(public_decoder, public_payload, public_metadata, buffer) == residuals
+    assert trusted_decode_backend.events == public_decode_backend.events
+
+
 def test_batch_context_plane_equals_facade_streaming_contexts_passes() -> None:
     height, width = 4, 5
     buffer = build_image(height=height, width=width, seed=DEFAULT_SEED)
@@ -1628,3 +1780,131 @@ def test_encode_residual_rejects_non_integer_residuals_fails(residual: object) -
 
     with pytest.raises(TypeError, match="residual must be an integer"):
         facade.encode_residual(cast(int, residual), buffer, 0, 0, 0)
+
+
+def test_encode_residual_rejects_zigzag_residual_outside_alphabet_fails() -> None:
+    buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    facade = _real_facade()
+    facade.begin_encoder()
+
+    with pytest.raises(ValueError, match=r"Symbol must be in \[0, 510\]"):
+        facade.encode_residual(1000, buffer, 0, 0, 0)
+
+
+def test_encode_residual_rejects_hybrid_residual_out_of_range_fails() -> None:
+    buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    facade = EntropyCoderFacade(
+        HybridTokenMapper(),
+        ContextModel(),
+        _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID),
+    )
+    facade.begin_encoder()
+
+    with pytest.raises(ValueError, match=r"Hybrid token residual must be in \[-255, 255\]"):
+        facade.encode_residual(1000, buffer, 0, 0, 0)
+
+
+def test_encode_residual_rejects_bias_adjusted_hybrid_residual_out_of_range_fails() -> None:
+    buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    context_model = ContextModel(bias_correction=True)
+    facade = EntropyCoderFacade(
+        HybridTokenMapper(),
+        context_model,
+        _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID),
+        bias_correction=True,
+    )
+    facade.begin_encoder()
+    context_model.update_bias(-MAX_RESIDUAL, compute_context(buffer, (0, 0, 0)))
+
+    with pytest.raises(
+        ValueError,
+        match=r"Hybrid token residual must be in \[-255, 255\]; got 510",
+    ):
+        facade.encode_residual(MAX_RESIDUAL, buffer, 0, 0, 0)
+
+
+def test_encode_residual_rejects_non_integer_custom_mapper_token_before_backend_fails() -> None:
+    buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    mapper = _RecordingMapper(
+        HYBRID_TOKEN_MAPPER_ID,
+        lambda _residual: SimpleNamespace(token="1", sign=0, mantissa=0),
+        lambda _token, _sign, _mantissa: 0,
+    )
+    backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
+    facade = EntropyCoderFacade(mapper, ContextModel(), backend)
+    facade.begin_encoder()
+    backend.events.clear()
+
+    with pytest.raises(TypeError, match="token must be an integer"):
+        facade.encode_residual(1, buffer, 0, 0, 0)
+
+    assert backend.events == []
+
+
+@pytest.mark.parametrize(
+    ("mapper", "backend_id", "decode_symbols", "decode_bypass_values", "message"),
+    [
+        (
+            ZigzagMapper(),
+            GOLOMB_RICE_BACKEND_ID,
+            [-1],
+            [],
+            "Zigzag symbol must be non-negative",
+        ),
+        (
+            HybridTokenMapper(),
+            RANGE_BACKEND_ID,
+            [9],
+            [],
+            r"Hybrid token must be in \[0, 8\]",
+        ),
+        (
+            HybridTokenMapper(),
+            RANGE_BACKEND_ID,
+            [1],
+            [2],
+            "Hybrid sign bit must be 0 or 1",
+        ),
+        (
+            HybridTokenMapper(),
+            RANGE_BACKEND_ID,
+            [2],
+            [0, 2],
+            r"Hybrid mantissa for token 2 must be in \[0, 1\]",
+        ),
+        (
+            _ZeroTokenPayloadMapper(),
+            RANGE_BACKEND_ID,
+            [0],
+            [],
+            "Zero hybrid token must not carry sign or mantissa bits",
+        ),
+    ],
+    ids=[
+        "zigzag-negative-symbol",
+        "hybrid-token-out-of-range",
+        "hybrid-invalid-sign",
+        "hybrid-mantissa-too-large",
+        "hybrid-zero-token-payload",
+    ],
+)
+def test_decode_residual_rejects_invalid_injected_backend_symbols_fails(
+    mapper: ZigzagMapper | HybridTokenMapper,
+    backend_id: str,
+    decode_symbols: list[int],
+    decode_bypass_values: list[int],
+    message: str,
+) -> None:
+    buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    backend = _RecordingBackend(
+        backend_id,
+        mapper.mapper_id,
+        decode_symbols=decode_symbols,
+        decode_bypass_values=decode_bypass_values,
+    )
+    facade = EntropyCoderFacade(mapper, ContextModel(), backend)
+    payload, metadata = _encode_facade(facade, [0, 0, 0], buffer)
+    facade.start_decoder(payload, metadata)
+
+    with pytest.raises(ValueError, match=message):
+        facade.decode_residual(buffer, 0, 0, 0)
