@@ -1318,28 +1318,106 @@ def test_start_decoder_rejects_truncated_metadata_before_decode_fails() -> None:
 @pytest.mark.parametrize(
     ("mutator", "message"),
     [
-        (_set_schema_version, "Unsupported entropy coder metadata schema_version"),
-        (_set_schema_version_bool, "Unsupported entropy coder metadata schema_version"),
-        (_remove_backend_metadata, r"missing=\['backend_metadata'\]"),
-        (_add_extra_key, r"unexpected=\['extra'\]"),
-        (_set_unknown_context_id, "Invalid entropy coder metadata context_model_id"),
+        (
+            _set_schema_version,
+            (
+                "Invalid entropy coder metadata: schema_version: "
+                "Input should be less than or equal to 1"
+            ),
+        ),
+        (
+            _set_schema_version_bool,
+            "Invalid entropy coder metadata: schema_version: Input should be a valid integer",
+        ),
+        (
+            _remove_backend_metadata,
+            "Invalid entropy coder metadata: backend_metadata: Field required",
+        ),
+        (
+            _add_extra_key,
+            "Invalid entropy coder metadata: extra: Extra inputs are not permitted",
+        ),
+        (
+            _set_unknown_context_id,
+            (
+                "Invalid entropy coder metadata: context_model_id: Value error, Unknown entropy "
+                "coder metadata context_model_id ID 'other'; known IDs: shared_causal."
+            ),
+        ),
         (_set_non_string_context_id, "expected a non-empty string"),
-        (_set_context_config_string, "context_model_config: expected a JSON object"),
-        (_set_context_config_missing_key, r"missing=\['context_count'\]"),
-        (_set_context_count(0), "context_model_config.context_count must be a positive integer"),
+        (
+            _set_context_config_string,
+            (
+                "Invalid entropy coder metadata: context_model_config: Input should be a valid "
+                "dictionary or instance of ContextModelConfigSchema"
+            ),
+        ),
+        (
+            _set_context_config_missing_key,
+            "Invalid entropy coder metadata: context_model_config.context_count: Field required",
+        ),
+        (
+            _set_context_count(0),
+            (
+                "Invalid entropy coder metadata: context_model_config.context_count: "
+                "Input should be greater than or equal to 1"
+            ),
+        ),
         (
             _set_true_context_count,
-            "context_model_config.context_count must be a positive integer",
+            (
+                "Invalid entropy coder metadata: context_model_config.context_count: "
+                "Input should be a valid integer"
+            ),
         ),
-        (_set_context_config_extra_key, r"unexpected=\['extra'\]"),
-        (_set_unknown_mapper_id, "Invalid entropy coder metadata mapper_id"),
-        (_set_unknown_backend_id, "Invalid entropy coder metadata backend_id"),
+        (
+            _set_context_config_extra_key,
+            (
+                "Invalid entropy coder metadata: context_model_config.extra: "
+                "Extra inputs are not permitted"
+            ),
+        ),
+        (
+            _set_unknown_mapper_id,
+            (
+                "Invalid entropy coder metadata: mapper_id: Value error, Unknown entropy coder "
+                "metadata mapper_id ID 'bogus'; known IDs: zigzag, hybrid_token."
+            ),
+        ),
+        (
+            _set_unknown_backend_id,
+            (
+                "Invalid entropy coder metadata: backend_id: Value error, Unknown entropy coder "
+                "metadata backend_id ID 'bogus'; known IDs: golomb_rice, range, rans."
+            ),
+        ),
         (_set_incompatible_ids, "incompatible with backend_id 'rans'"),
-        (_set_non_bool_bias_flag, "bias_correction must be a boolean"),
-        (_set_bias_parameters_string, "bias_parameters: expected a JSON object"),
-        (_set_bias_threshold, "Unsupported entropy coder metadata bias_parameters"),
-        (_set_bias_parameters_extra_key, r"unexpected=\['extra'\]"),
-        (_set_non_string_backend_metadata, "backend_metadata must be a base64 string"),
+        (
+            _set_non_bool_bias_flag,
+            "Invalid entropy coder metadata: bias_correction: Input should be a valid boolean",
+        ),
+        (
+            _set_bias_parameters_string,
+            (
+                "Invalid entropy coder metadata: bias_parameters: Input should be a valid dictionary "
+                "or instance of BiasParametersSchema"
+            ),
+        ),
+        (
+            _set_bias_threshold,
+            (
+                "Invalid entropy coder metadata: bias_parameters.rescale_threshold: "
+                "Input should be less than or equal to 256"
+            ),
+        ),
+        (
+            _set_bias_parameters_extra_key,
+            "Invalid entropy coder metadata: bias_parameters.extra: Extra inputs are not permitted",
+        ),
+        (
+            _set_non_string_backend_metadata,
+            "Invalid entropy coder metadata: backend_metadata: Input should be a valid string",
+        ),
         (_set_invalid_base64, "not valid base64"),
         (_set_non_canonical_base64, "non-canonical base64"),
         (_set_corrupt_backend_metadata, "Invalid Golomb-Rice coder metadata"),

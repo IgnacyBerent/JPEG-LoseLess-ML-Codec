@@ -358,3 +358,31 @@ def test_encode_image_rejects_unwired_entropy_before_writing_file_fails(
         )
 
     assert not output_path.exists()
+
+
+@pytest.mark.parametrize(
+    ("image", "error", "message"),
+    [
+        ([[[0, 0, 0]]], TypeError, r"must be a numpy\.ndarray"),
+        (np.empty((2, 2, 2), dtype=np.uint8), ValueError, "must have 3 channels"),
+        (np.zeros((2, 2, 3), dtype=np.int16), ValueError, "must have dtype uint8"),
+    ],
+    ids=["not-array", "wrong-channels", "wrong-dtype"],
+)
+def test_encode_image_rejects_malformed_public_image_before_writing_file_fails(
+    tmp_path: Path,
+    image: object,
+    error: type[Exception],
+    message: str,
+) -> None:
+    output_path = tmp_path / "must-not-exist.mjc"
+
+    with pytest.raises(error, match=message):
+        encode_image(
+            cast(np.ndarray, image),
+            output_path,
+            predictor_id="loco_i",
+            entropy_id="golomb_rice",
+        )
+
+    assert not output_path.exists()

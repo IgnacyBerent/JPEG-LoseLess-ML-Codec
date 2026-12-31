@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from dataclasses import FrozenInstanceError
 from typing import cast
 
 import numpy as np
@@ -18,6 +19,7 @@ from jpg_compress.utils.pixels import (
     TWO_LEFT,
     TWO_NORTH,
     CausalOffset,
+    ImageSpec,
     boundary_fallback,
     canonical_to_rgb,
     extract_causal_neighborhood,
@@ -187,6 +189,70 @@ def test_valid_bit_depth_helpers_return_expected_values() -> None:
     assert validate_bit_depth(8) == 8
     assert boundary_fallback() == 128
     assert boundary_fallback(8) == 128
+
+
+def test_image_spec_derives_trusted_properties_and_allocates_buffer_passes() -> None:
+    spec = ImageSpec.from_buffer(build_image(height=2, width=3, seed=DEFAULT_SEED))
+
+    assert (spec.height, spec.width, spec.channels, spec.bit_depth) == (2, 3, 3, 8)
+    assert (spec.max_sample, spec.fallback) == (255, 128)
+    assert ImageSpec.from_dimensions(2, 3) == spec
+    buffer = spec.allocate_buffer()
+    assert buffer.shape == (2, 3, 3)
+    assert buffer.dtype == np.uint8
+    assert not buffer.any()
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        (
+            {"width": 0, "height": 2},
+            r"Image dimensions must be positive; got \(2, 0\)\.",
+        ),
+        (
+            {"width": 2, "height": -1},
+            r"Image dimensions must be positive; got \(-1, 2\)\.",
+        ),
+        (
+            {"width": 2, "height": 2, "channels": 2},
+            "Image must have 3 channels in G -> R -> B order; got 2\\.",
+        ),
+        (
+            {"width": 2, "height": 2, "bit_depth": 16},
+            "Unsupported bit depth: 16",
+        ),
+    ],
+    ids=["zero-width", "negative-height", "wrong-channels", "unsupported-bit-depth"],
+)
+def test_image_spec_rejects_invalid_preconditions_fails(
+    kwargs: dict[str, int],
+    message: str,
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        ImageSpec(**kwargs)
+    if "channels" not in kwargs:
+        with pytest.raises(ValueError, match=message):
+            ImageSpec.from_dimensions(
+                kwargs["height"],
+                kwargs["width"],
+                bit_depth=kwargs.get("bit_depth", 8),
+            )
+
+
+def test_image_spec_from_buffer_uses_public_buffer_validation_fails() -> None:
+    with pytest.raises(TypeError, match=r"must be a numpy\.ndarray"):
+        ImageSpec.from_buffer(cast(np.ndarray, [[[0, 0, 0]]]))
+    with pytest.raises(ValueError, match="dimensions must be positive"):
+        ImageSpec.from_buffer(np.empty((0, 2, 3), dtype=np.uint8))
+
+
+def test_image_spec_is_frozen_fails() -> None:
+    spec = ImageSpec(width=1, height=1)
+    field = "width"
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(spec, field, 2)
 
 
 def test_traversal_is_channel_major_g_r_b_raster_order() -> None:
