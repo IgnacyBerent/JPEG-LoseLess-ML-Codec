@@ -1,7 +1,6 @@
 # T-0004 — Fixed-point primitives, predictor protocol and registry/bundle contract
 
 - **Type:** implementation
-- **Depends on:** [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -32,13 +31,13 @@ All deployed inference must be bit-identical between encoder and decoder and use
 - Stable predictor IDs and registry/bundle contract:
   - Stable wire IDs: `loco_i`, `linear`, `gbdt`, `masked_cnn` (`Final` constants, never derived from class names). Define a descriptor per ID with at least: stable ID, conceptual method, whether it requires a trained model bundle, model method layout key (`linear`/`gbdt`/`masked_cnn` per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)), and factory resolution contract.
   - Provide a pure immutable registry/lookup API returning descriptors/factories; unknown predictor ID raises a clear error listing known IDs. The registry exposes descriptors but only the composition root constructs concrete predictors ([C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md)); `loco_i` requires no model, the three ML IDs require a per-channel G/R/B bundle.
-  - Document the bundle contract expected from [T-0010](T-0010-model-artifact-bundle-infrastructure.md): one conceptual predictor ID resolves to one validated G/R/B bundle; no channel-identity feature is used by predictor methods ([P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)).
+  - Document the bundle contract expected from T-0010: one conceptual predictor ID resolves to one validated G/R/B bundle; no channel-identity feature is used by predictor methods ([P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)).
 - Module docstrings cite governing ADR IDs and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 
 ## Out of scope
 
 - Concrete ML training/inference (linear/GBDT/CNN), model artifact serialization/checksums and loading (T-0010), entropy coding, container and codec loop.
-- Changing causal traversal/boundary semantics from T-0002 or shared feature contract from [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md).
+- Changing causal traversal/boundary semantics from T-0002 or shared feature contract from T-0003.
 - Tests; tests belong to [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md).
 
 ## Acceptance

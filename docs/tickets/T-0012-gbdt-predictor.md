@@ -1,7 +1,6 @@
 # T-0012 — Gradient-boosted tree ensemble predictor
 
 - **Type:** implementation
-- **Depends on:** [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md)
 - **Governing ADRs:** [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -16,12 +15,12 @@ Implement the GBDT predictor end to end using scikit-learn `HistGradientBoosting
 
 - `src/jpg_compress/predictors/gbdt.py`: registered `gbdt` predictor with extracted quantized tree structure and deterministic integer batch/stream inference.
 - `src/jpg_compress/training/gbdt.py`: HistGradientBoosting training, tree extraction/quantization and artifact-build helpers (training-only; never imported by deployed inference paths).
-- `gbdt` bundle saving/loading through [T-0010](T-0010-model-artifact-bundle-infrastructure.md); `G/R/B` joblib artifacts metadata under method `gbdt`, version `v1`.
+- `gbdt` bundle saving/loading through T-0010; `G/R/B` joblib artifacts metadata under method `gbdt`, version `v1`.
 
 ## Requirements
 
 - Model/feature contract:
-  - Shared MED-residual target `actual_pixel - MED_prediction` and shared causal feature builder from [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) / [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md): causal spatial neighbors, gradients/activity/variance, MED value and previous-channel values in G→R→B order. No current/future pixels/rows/later channels; no channel-identity feature.
+  - Shared MED-residual target `actual_pixel - MED_prediction` and shared causal feature builder from T-0003 / [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md): causal spatial neighbors, gradients/activity/variance, MED value and previous-channel values in G→R→B order. No current/future pixels/rows/later channels; no channel-identity feature.
   - One conceptual predictor ID `gbdt` with separate per-channel models bundled as G/R/B; G spatial-only, R G+spatial, B G+R+spatial.
 - Training:
   - Estimator: scikit-learn `HistGradientBoostingRegressor` with fixed settings `max_bins = 255`, `early_stopping = False`, `random_state = 42`; tune loss `squared_error`/`absolute_error`.
@@ -31,10 +30,10 @@ Implement the GBDT predictor end to end using scikit-learn `HistGradientBoosting
 - Extracted deterministic integer inference:
   - Extract each trained tree's node structure/thresholds and leaf values from the serialized sklearn model into a deployable integer structure; persist that quantized structure via joblib per [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md) (raw training estimator/checkpoints are not the deployment contract).
   - Represent tree thresholds as extracted deterministic integers/fixed-point (document the exact scale/rounding, e.g. signed fixed-point threshold comparison) and do integer feature comparison during traversal; document tie behavior so left/right routing is deterministic across platforms.
-  - Quantize leaf outputs to signed Q8 fixed-point stored as `int32`; include baseline/initial prediction in the same Q8 integer form; accumulate tree outputs in `int64`. Final correction is rounded from Q8 to integer pixel units using the shared rounding rule from [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), then `predicted = clamp(MED + correction, 0, (1 << bit_depth) - 1)` per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md). Handle saturation explicitly.
+  - Quantize leaf outputs to signed Q8 fixed-point stored as `int32`; include baseline/initial prediction in the same Q8 integer form; accumulate tree outputs in `int64`. Final correction is rounded from Q8 to integer pixel units using the shared rounding rule from T-0004, then `predicted = clamp(MED + correction, 0, (1 << bit_depth) - 1)` per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md). Handle saturation explicitly.
   - No sklearn `predict`, floating-point tree traversal or framework calls in deployed inference loops; prediction is deterministic integer/NumPy integer operations.
 - Inference/predictor contract:
-  - Implement [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) predictor protocol under ID `gbdt`; `predict` and `predict_channel` batch/stream outputs are bit-identical including tiny/edge images and never read sentinel current/future/later-channel values.
+  - Implement T-0004 predictor protocol under ID `gbdt`; `predict` and `predict_channel` batch/stream outputs are bit-identical including tiny/edge images and never read sentinel current/future/later-channel values.
   - Loaded bundle is injected once; no file I/O/model loading per pixel. Save/load via T-0010 joblib boundary preserves exact predictions.
 - Metadata via T-0010 includes fixed settings/hyperparameters, Q8 quantization details, thresholds/leaf structure version, per-channel checksums and feature contract version; modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 

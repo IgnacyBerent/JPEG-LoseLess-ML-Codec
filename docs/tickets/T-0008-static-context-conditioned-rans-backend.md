@@ -1,7 +1,6 @@
 # T-0008 — Static context-conditioned rANS backend
 
 - **Type:** implementation
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md)
 - **Governing ADRs:** [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
@@ -10,7 +9,7 @@ Implement the static context-conditioned rANS backend: 32-bit state, normalized 
 
 ## Context
 
-[E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md) selects context-conditioned rANS with hybrid integer coding as the primary backend. It consumes shared `HybridTokenMapper` tokens and context IDs from [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), builds static per-context tables over the image, accounts for all table/header overhead in compressed size ([C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md)), and implements the pure backend protocol from [T-0006](T-0006-adaptive-golomb-rice-backend.md).
+[E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md) selects context-conditioned rANS with hybrid integer coding as the primary backend. It consumes shared `HybridTokenMapper` tokens and context IDs from [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), builds static per-context tables over the image, accounts for all table/header overhead in compressed size ([C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md)), and implements the pure backend protocol from T-0006.
 
 ## In scope
 
@@ -20,7 +19,7 @@ Implement the static context-conditioned rANS backend: 32-bit state, normalized 
 
 ## Requirements
 
-- Implement the `EntropyBackend` protocol from [T-0006](T-0006-adaptive-golomb-rice-backend.md): stable `backend_id = "rans"`, `mapper_id = "hybrid_token"`, encoder/decoder lifecycle, `encode_symbol`, `encode_bypass`, `finish() -> (coder_metadata, payload)`, `start_decoder`, streaming `decode_symbol`, streaming `decode_bypass`.
+- Implement the `EntropyBackend` protocol from T-0006: stable `backend_id = "rans"`, `mapper_id = "hybrid_token"`, encoder/decoder lifecycle, `encode_symbol`, `encode_bypass`, `finish() -> (coder_metadata, payload)`, `start_decoder`, streaming `decode_symbol`, streaming `decode_bypass`.
 - 32-bit rANS and tables per [E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md):
   - Use a 32-bit rANS state with standard byte-wise renormalization and lower bound appropriate for the chosen normalized probability bits (e.g. `PROB_BITS = 12`, total frequency `2**12 = 4096`; document exact constants).
   - Per context build static histograms over observed magnitude tokens during encoding (`start_encoder` buffers/collects tokens+contexts as needed); normalize to power-of-two total frequencies with every alphabet symbol receiving at least frequency 1 (reserve 1 per symbol, distribute remainder deterministically by largest remainder, tie-break by ascending symbol index). Reject `alphabet_size > total` or `context_count` outside the moderate supported limit (shared `ContextModel` uses 27; enforce a documented upper bound such as 64 to control table overhead).

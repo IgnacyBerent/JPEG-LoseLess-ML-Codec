@@ -1,6 +1,6 @@
 # Ticket index and workflow
 
-This directory is the dependency-ordered implementation plan for the lossless
+This directory is the numerically ordered implementation plan for the lossless
 image codec. Each ticket is a self-contained description of one task with its
 governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
@@ -14,7 +14,7 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
   tickets are removed rather than marked.
 - **Ticket format:** `T-NNNN-<kebab-slug>.md` for implementation tickets and
   `T-NNNN-T-<kebab-slug>.md` for their paired follow-up test tickets. Each
-  ticket has `# T-NNNN — <title>`, metadata bullets (`Type`, `Depends on`,
+  ticket has `# T-NNNN — <title>`, metadata bullets (`Type`,
   `Governing ADRs`) and sections `Goal`, `Context`, `In scope`, `Requirements`,
   `Out of scope`, `Acceptance`, `Handoff`.
 - **Paired test tickets:** every implementation ticket has a paired `-T` test
@@ -33,13 +33,14 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
   [testing standards](../standards/testing.md).
 - **Removal on completion:** an implemented ticket (and its paired `-T` test
   ticket) must be removed in the same merge request / branch that implements
-  it: delete the ticket file(s), remove the corresponding index row(s), and
-  update any remaining dependency references so no links break. Do not leave
-  completed tickets behind in this directory.
-- **Workflow:** tickets are executed in dependency order. Pick the lowest-ID
-  open ticket whose `Depends on` tickets are all closed (removed from this
-  index). For each pair, run the implementation ticket, then its `-T` ticket;
-  on test failure loop back to the implementation ticket's production code.
+  it: delete the ticket file(s) and remove the corresponding index row(s). Do
+  not leave completed tickets behind in this directory.
+- **Workflow:** tickets are executed strictly in ascending numeric order. Pick
+  the lowest-numbered open ticket; never start a higher-numbered ticket ahead
+  of a lower-numbered one. For each pair, run the implementation ticket, then
+  its `-T` ticket; on test failure loop back to the implementation ticket's
+  production code. If a ticket references a lower-numbered ticket file that no
+  longer exists, assume that ticket is already implemented and proceed.
   Closeout creates the branch, commits implementation and tests separately,
   removes the implemented ticket files and index rows, and commits that removal
   on the same branch. The detailed agent procedure, handoff reports and stop
@@ -52,39 +53,39 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 ## Index
 
-| ID | Title | Type | Depends on |
-| --- | --- | --- | --- |
-| [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) | MED/LOCO-I baseline predictor and shared causal feature contract | implementation | none |
-| [T-0003-T](T-0003-T-med-loco-i-predictor-and-shared-causal-features.md) | Tests for MED/LOCO-I baseline and shared causal features | tests | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) |
-| [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) | Fixed-point primitives, predictor protocol and registry/bundle contract | implementation | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) |
-| [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md) | Tests for fixed-point primitives and predictor contract | tests | [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) |
-| [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) | Residual mappers and shared causal context model | implementation | [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) |
-| [T-0005-T](T-0005-T-residual-mappers-and-shared-causal-context-model.md) | Tests for residual mappers and shared causal context model | tests | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) |
-| [T-0006](T-0006-adaptive-golomb-rice-backend.md) | Adaptive Golomb-Rice backend and pure EntropyBackend protocol | implementation | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) |
-| [T-0006-T](T-0006-T-adaptive-golomb-rice-backend.md) | Tests for adaptive Golomb-Rice backend and backend protocol | tests | [T-0006](T-0006-adaptive-golomb-rice-backend.md) |
-| [T-0007](T-0007-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md) |
-| [T-0007-T](T-0007-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests | [T-0007](T-0007-adaptive-range-coder-backend.md) |
-| [T-0008](T-0008-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md) |
-| [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests | [T-0008](T-0008-static-context-conditioned-rans-backend.md) |
-| [T-0009](T-0009-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md), [T-0007](T-0007-adaptive-range-coder-backend.md), [T-0008](T-0008-static-context-conditioned-rans-backend.md) |
-| [T-0009-T](T-0009-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests | [T-0009](T-0009-entropy-facade-and-coder-metadata.md) |
-| [T-0010](T-0010-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation | [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) |
-| [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests | [T-0010](T-0010-model-artifact-bundle-infrastructure.md) |
-| [T-0011](T-0011-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md) |
-| [T-0011-T](T-0011-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests | [T-0011](T-0011-linear-ridge-predictor.md) |
-| [T-0012](T-0012-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md) |
-| [T-0012-T](T-0012-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests | [T-0012](T-0012-gbdt-predictor.md) |
-| [T-0013](T-0013-masked-cnn-predictor.md) | Masked CNN predictor | implementation | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md) |
-| [T-0013-T](T-0013-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests | [T-0013](T-0013-masked-cnn-predictor.md) |
-| [T-0014](T-0014-training-evaluation-pipeline.md) | Training and evaluation pipeline | implementation | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md), [T-0011](T-0011-linear-ridge-predictor.md), [T-0012](T-0012-gbdt-predictor.md), [T-0013](T-0013-masked-cnn-predictor.md) |
-| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for training and evaluation pipeline | tests | [T-0014](T-0014-training-evaluation-pipeline.md) |
-| [T-0015](T-0015-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation | [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0009](T-0009-entropy-facade-and-coder-metadata.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md) |
-| [T-0015-T](T-0015-T-container-format-v2.md) | Tests for container v2 format and strict validation | tests | [T-0015](T-0015-container-format-v2.md) |
-| [T-0016](T-0016-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation | [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0009](T-0009-entropy-facade-and-coder-metadata.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md), [T-0011](T-0011-linear-ridge-predictor.md), [T-0012](T-0012-gbdt-predictor.md), [T-0013](T-0013-masked-cnn-predictor.md), [T-0015](T-0015-container-format-v2.md) |
-| [T-0016-T](T-0016-T-codec-loop-composition-and-image-io.md) | Tests for codec loop, composition root and image I/O | tests | [T-0016](T-0016-codec-loop-composition-and-image-io.md) |
-| [T-0017](T-0017-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation | [T-0016](T-0016-codec-loop-composition-and-image-io.md) |
-| [T-0017-T](T-0017-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests | [T-0017](T-0017-cli-compress-decompress.md) |
-| [T-0018](T-0018-benchmark-matrix.md) | Benchmark matrix and metrics | implementation | [T-0016](T-0016-codec-loop-composition-and-image-io.md), [T-0017](T-0017-cli-compress-decompress.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md), [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) |
-| [T-0018-T](T-0018-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests | [T-0018](T-0018-benchmark-matrix.md) |
-| [T-0019](T-0019-train-artifacts-and-full-benchmark.md) | Train nine model artifacts and run full Kodak benchmark | implementation | [T-0014](T-0014-training-evaluation-pipeline.md), [T-0018](T-0018-benchmark-matrix.md), [T-0017](T-0017-cli-compress-decompress.md) |
-| [T-0019-T](T-0019-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests | [T-0019](T-0019-train-artifacts-and-full-benchmark.md) |
+| ID | Title | Type |
+| --- | --- | --- |
+| [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) | MED/LOCO-I baseline predictor and shared causal feature contract | implementation |
+| [T-0003-T](T-0003-T-med-loco-i-predictor-and-shared-causal-features.md) | Tests for MED/LOCO-I baseline and shared causal features | tests |
+| [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) | Fixed-point primitives, predictor protocol and registry/bundle contract | implementation |
+| [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md) | Tests for fixed-point primitives and predictor contract | tests |
+| [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) | Residual mappers and shared causal context model | implementation |
+| [T-0005-T](T-0005-T-residual-mappers-and-shared-causal-context-model.md) | Tests for residual mappers and shared causal context model | tests |
+| [T-0006](T-0006-adaptive-golomb-rice-backend.md) | Adaptive Golomb-Rice backend and pure EntropyBackend protocol | implementation |
+| [T-0006-T](T-0006-T-adaptive-golomb-rice-backend.md) | Tests for adaptive Golomb-Rice backend and backend protocol | tests |
+| [T-0007](T-0007-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation |
+| [T-0007-T](T-0007-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests |
+| [T-0008](T-0008-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
+| [T-0008-T](T-0008-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests |
+| [T-0009](T-0009-entropy-facade-and-coder-metadata.md) | Entropy facade composition and coder metadata serialization | implementation |
+| [T-0009-T](T-0009-T-entropy-facade-and-coder-metadata.md) | Tests for entropy facade and coder metadata | tests |
+| [T-0010](T-0010-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
+| [T-0010-T](T-0010-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests |
+| [T-0011](T-0011-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
+| [T-0011-T](T-0011-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests |
+| [T-0012](T-0012-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
+| [T-0012-T](T-0012-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
+| [T-0013](T-0013-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
+| [T-0013-T](T-0013-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests |
+| [T-0014](T-0014-training-evaluation-pipeline.md) | Training and evaluation pipeline | implementation |
+| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for training and evaluation pipeline | tests |
+| [T-0015](T-0015-container-format-v2.md) | Container format v2 with strict pre-decode validation | implementation |
+| [T-0015-T](T-0015-T-container-format-v2.md) | Tests for container v2 format and strict validation | tests |
+| [T-0016](T-0016-codec-loop-composition-and-image-io.md) | Codec loop, composition root and lossless image I/O | implementation |
+| [T-0016-T](T-0016-T-codec-loop-composition-and-image-io.md) | Tests for codec loop, composition root and image I/O | tests |
+| [T-0017](T-0017-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
+| [T-0017-T](T-0017-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
+| [T-0018](T-0018-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
+| [T-0018-T](T-0018-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
+| [T-0019](T-0019-train-artifacts-and-full-benchmark.md) | Train nine model artifacts and run full Kodak benchmark | implementation |
+| [T-0019-T](T-0019-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |

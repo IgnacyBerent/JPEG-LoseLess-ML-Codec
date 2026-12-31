@@ -1,7 +1,6 @@
 # T-0014 — Training and evaluation pipeline
 
 - **Type:** implementation
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md), [T-0011](T-0011-linear-ridge-predictor.md), [T-0012](T-0012-gbdt-predictor.md), [T-0013](T-0013-masked-cnn-predictor.md)
 - **Governing ADRs:** [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -10,7 +9,7 @@ Implement the complete deterministic training/evaluation pipeline: 24 Kodak data
 
 ## Context
 
-[C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md) fixes the in-sample protocol: all 24 Kodak images only, seed 42, 90/10 per-image pixel split, validation for selection/early stopping, exhaustive grids with no random search, conditional residual entropy primary metric, MAE tie-break, one selected configuration per method via G/R/B average, and refit of final deployment artifacts on all pixels. Model-specific grids/quantization come from [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md); artifacts/layout/metadata from [T-0010](T-0010-model-artifact-bundle-infrastructure.md).
+[C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md) fixes the in-sample protocol: all 24 Kodak images only, seed 42, 90/10 per-image pixel split, validation for selection/early stopping, exhaustive grids with no random search, conditional residual entropy primary metric, MAE tie-break, one selected configuration per method via G/R/B average, and refit of final deployment artifacts on all pixels. Model-specific grids/quantization come from [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md); artifacts/layout/metadata from T-0010.
 
 ## In scope
 

@@ -1,7 +1,6 @@
 # T-0018 — Benchmark matrix and metrics
 
 - **Type:** implementation
-- **Depends on:** [T-0016](T-0016-codec-loop-composition-and-image-io.md), [T-0017](T-0017-cli-compress-decompress.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md), [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal

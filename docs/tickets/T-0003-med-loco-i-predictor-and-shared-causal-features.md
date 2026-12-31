@@ -1,7 +1,6 @@
 # T-0003 — MED/LOCO-I baseline predictor and shared causal feature contract
 
 - **Type:** implementation
-- **Depends on:** none
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -10,7 +9,7 @@ Implement the classical MED/LOCO-I baseline prediction rule and the shared causa
 
 ## Context
 
-The project requires a LOCO-I/MED baseline predictor and three ML predictors that share one target and feature contract so compression differences are attributable to model family rather than feature changes ([P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)). The shared feature builder must be built on the causal neighborhood from T-0002 and support equal batch and streaming results; the formal predictor protocol, stable IDs and registry arrive in [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md).
+The project requires a LOCO-I/MED baseline predictor and three ML predictors that share one target and feature contract so compression differences are attributable to model family rather than feature changes ([P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)). The shared feature builder must be built on the causal neighborhood from T-0002 and support equal batch and streaming results; the formal predictor protocol, stable IDs and registry arrive in T-0004.
 
 ## In scope
 
@@ -36,7 +35,7 @@ The project requires a LOCO-I/MED baseline predictor and three ML predictors tha
 
 ## Out of scope
 
-- Formal predictor protocol, stable ID registry and generic fixed-point primitives (delivered by [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)).
+- Formal predictor protocol, stable ID registry and generic fixed-point primitives (delivered by T-0004).
 - ML predictor training/inference, residual mappers, context models, entropy coding, container and codec loop.
 - Tests; tests belong to [T-0003-T](T-0003-T-med-loco-i-predictor-and-shared-causal-features.md).
 

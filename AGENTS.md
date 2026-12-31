@@ -10,8 +10,9 @@ skill via `.opencode/skills/ticket-workflow/SKILL.md`) and follow it exactly.
 - Use the `ticket-workflow` skill if the skill tool exposes it; otherwise read
   `.agent/skills/ticket-workflow/SKILL.md` directly before doing anything else.
 - Select the next ticket as the skill specifies: read `docs/tickets/README.md`
-  and pick the lowest-numbered open ticket whose `Depends on` tickets are all
-  closed (no longer in the index).
+  and pick the lowest-numbered open ticket. Tickets are executed strictly in
+  ascending numeric order. If a ticket references a lower-numbered ticket file
+  that no longer exists, assume it is already implemented and proceed.
 - Use subagents as the skill requires: one implementation subagent for the
   implementation ticket, then a separate testing subagent for its paired `-T`
   ticket; loop failures back to the implementation subagent, then close out

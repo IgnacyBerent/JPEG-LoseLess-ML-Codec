@@ -1,7 +1,6 @@
 # T-0015 — Container format v2 with strict pre-decode validation
 
 - **Type:** implementation
-- **Depends on:** [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0009](T-0009-entropy-facade-and-coder-metadata.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md)
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md)
 
 ## Goal

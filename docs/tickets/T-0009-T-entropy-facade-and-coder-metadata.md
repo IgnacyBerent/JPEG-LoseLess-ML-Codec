@@ -1,7 +1,6 @@
 # T-0009-T — Tests for entropy facade and coder metadata
 
 - **Type:** tests
-- **Depends on:** [T-0009](T-0009-entropy-facade-and-coder-metadata.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [E-ADR-0005](../adr/entropy/E0005-adaptive-golomb-rice.md)
 
 ## Goal

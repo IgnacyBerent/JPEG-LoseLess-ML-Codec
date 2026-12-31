@@ -1,7 +1,6 @@
 # T-0013 — Masked CNN predictor
 
 - **Type:** implementation
-- **Depends on:** [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md), [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), [T-0010](T-0010-model-artifact-bundle-infrastructure.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -16,7 +15,7 @@ Implement the masked CNN predictor end to end: deterministic CPU PyTorch trainin
 
 - `src/jpg_compress/predictors/masked_cnn.py`: registered `masked_cnn` predictor with deterministic integer inference, quantized state, batch/stream prediction (no torch dependency required at import time).
 - `src/jpg_compress/training/masked_cnn.py`: PyTorch CPU training, quantization, torch save/load helpers and architecture configs (training-only; lazy torch imports).
-- `masked_cnn` bundle saving/loading through [T-0010](T-0010-model-artifact-bundle-infrastructure.md); `G/R/B` `.pt` artifacts + metadata under method `masked_cnn`, version `v1`.
+- `masked_cnn` bundle saving/loading through T-0010; `G/R/B` `.pt` artifacts + metadata under method `masked_cnn`, version `v1`.
 
 ## Requirements
 
@@ -30,10 +29,10 @@ Implement the masked CNN predictor end to end: deterministic CPU PyTorch trainin
   - Training code runs only with optional `models` group (`torch==2.14.1`); importing package/deployed predictor must not require torch. Missing torch during training/masked_cnn load raises clear error mentioning `uv sync --group models`.
   - Raw float training checkpoints are never deployment artifacts.
 - Quantization and deterministic integer inference:
-  - Symmetric per-tensor int16 weights and int16 activations with int32 accumulation (choose/document per-tensor scales and any intermediate requantization so accumulators remain bounded/deterministic; rational/integer scale handling must be exact and shared); per-tensor scales calibrated on validation split and saved in metadata; deterministic rounding/clamp per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md) and [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md).
+  - Symmetric per-tensor int16 weights and int16 activations with int32 accumulation (choose/document per-tensor scales and any intermediate requantization so accumulators remain bounded/deterministic; rational/integer scale handling must be exact and shared); per-tensor scales calibrated on validation split and saved in metadata; deterministic rounding/clamp per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md) and T-0004.
   - Deployed inference implements masked 5×5/pointwise integer operations in integer/NumPy integer code without calling PyTorch forward passes or floating-point inference; encoder batch and decoder sequential predictions are bit-identical.
   - Persist quantized state/tensors with `torch.save` and load with `torch.load(..., weights_only=True)` through T-0010; loaded state is injected and immutable; no torch calls/F I/O per pixel in inference.
-- Predictor contract: implement [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) protocol under ID `masked_cnn`; batch/stream parity; sentinel current/future/later-channel values never affect outputs; G/R/B bundle metadata/checksum valid per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md).
+- Predictor contract: implement T-0004 protocol under ID `masked_cnn`; batch/stream parity; sentinel current/future/later-channel values never affect outputs; G/R/B bundle metadata/checksum valid per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md).
 - Modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 
 ## Out of scope

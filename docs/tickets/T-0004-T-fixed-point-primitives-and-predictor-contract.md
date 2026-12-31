@@ -1,7 +1,6 @@
 # T-0004-T — Tests for fixed-point primitives and predictor contract
 
 - **Type:** tests
-- **Depends on:** [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal

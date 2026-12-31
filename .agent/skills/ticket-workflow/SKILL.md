@@ -1,6 +1,6 @@
 ---
 name: ticket-workflow
-description: Execute dependency-ordered codec tickets by pairing implementation and test subagent handoffs, looping on failures, closing branches, and removing completed tickets. Use when picking up a ticket ID from docs/tickets.
+description: Execute numerically ordered codec tickets by pairing implementation and test subagent handoffs, looping on failures, closing branches, and removing completed tickets. Use when picking up a ticket ID from docs/tickets.
 ---
 
 # Ticket workflow
@@ -11,18 +11,19 @@ Use this workflow when the user asks to work on a ticket ID (for example `T-0004
 
 Required inputs before starting:
 
-- the requested ticket ID (or select the next ready ticket);
+- the requested ticket ID (or select the next open ticket);
 - the mutable [ticket index](../../../docs/tickets/README.md) and the ticket file under [docs/tickets/](../../../docs/tickets/README.md);
 - every governing ADR linked from the ticket (start at the [ADR index](../../../docs/adr/README.md));
 - all project standards: [standards index](../../../docs/standards/README.md), [coding standards](../../../docs/standards/code.md), [docstring standards](../../../docs/standards/docstrings.md) and [testing standards](../../../docs/standards/testing.md).
 
 Ticket files are immutable descriptions. Never edit a ticket file to fit an implementation or to resolve ambiguity. The [ticket index](../../../docs/tickets/README.md) lists open tickets only; completed tickets and their index rows are removed on the same branch/merge request that implements them.
 
-## Selection and dependency order
+## Selection and numeric order
 
-1. Read the [index](../../../docs/tickets/README.md) and pick the lowest-ID open ticket whose `Depends on` tickets are all closed (removed from the index). If the user named a ticket, verify its dependencies are closed; if not, stop and report the blocking dependencies rather than starting out of order.
-2. Move in dependency order. Implementation tickets precede their paired `T-NNNN-T` test ticket; standalone test-infrastructure tickets have no `-T` ticket.
-3. Do not start a ticket while any dependency is still open in the index. Do not combine unrelated tickets.
+1. Read the [index](../../../docs/tickets/README.md) and pick the lowest-numbered open ticket. If the user named a ticket, verify it is the lowest-numbered open ticket; if not, stop and report that higher-numbered tickets must wait until lower-numbered ones are done.
+2. Move strictly in ascending numeric order. Implementation tickets precede their paired `T-NNNN-T` test ticket; standalone test-infrastructure tickets have no `-T` ticket.
+3. Never start a higher-numbered ticket ahead of a lower-numbered open ticket, and do not combine unrelated tickets.
+4. Tickets have no explicit dependency metadata. If a ticket references a lower-numbered ticket file that no longer exists, assume that ticket is already implemented and proceed safely.
 
 ## Implementation handoff
 
@@ -64,7 +65,7 @@ Only after the implementation ticket and its paired `-T` ticket (or standalone t
    - `T-NNNN-T: add tests for <brief behavior>`
    - A standalone test-infrastructure ticket has only its test-infrastructure commit `T-NNNN: <brief what was implemented>`.
    Include affected ADR IDs in each commit body and link the ticket as appropriate.
-3. Remove the completed ticket(s) on the same branch/merge request: delete the implementation and `-T` ticket file(s), remove their rows from the [ticket index](../../../docs/tickets/README.md), and update any remaining dependency references so no links break. Commit this removal in the same branch/merge request that implements the ticket — completed tickets must not be left behind in `docs/tickets/`.
+3. Remove the completed ticket(s) on the same branch/merge request: delete the implementation and `-T` ticket file(s) and remove their rows from the [ticket index](../../../docs/tickets/README.md). Commit this removal in the same branch/merge request that implements the ticket — completed tickets must not be left behind in `docs/tickets/`.
 4. Do not push unless the user explicitly asks. Reopened bugs are fixed and committed on the same branch; restore/reopen the ticket file and index row if needed and follow the bug loop again.
 
 ## Required handoff report format
@@ -100,7 +101,7 @@ Notes/skips: <explicit reasons or none>
 
 Stop and ask the user (do not guess, weaken tests, expand scope or silently skip) when:
 
-- a dependency is not closed or the requested ticket is out of dependency order;
+- the requested ticket is out of numeric order (a lower-numbered ticket is still open);
 - the ticket, ADR or standard is ambiguous/contradictory or requires a scope/protocol change;
 - a test fails after implementation attempts and the fix requires changing the ticket contract, tests or ADRs;
 - required inputs such as external tools, Kodak dataset, model artifacts or optional `models` group/torch are missing and the ticket cannot be completed honestly;

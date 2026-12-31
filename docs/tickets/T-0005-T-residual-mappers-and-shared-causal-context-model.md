@@ -1,7 +1,6 @@
 # T-0005-T — Tests for residual mappers and shared causal context model
 
 - **Type:** tests
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal

@@ -1,7 +1,6 @@
 # T-0015-T — Tests for container v2 format and strict validation
 
 - **Type:** tests
-- **Depends on:** [T-0015](T-0015-container-format-v2.md)
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md)
 
 ## Goal

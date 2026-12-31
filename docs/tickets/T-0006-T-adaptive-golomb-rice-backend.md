@@ -1,7 +1,6 @@
 # T-0006-T — Tests for adaptive Golomb-Rice backend and backend protocol
 
 - **Type:** tests
-- **Depends on:** [T-0006](T-0006-adaptive-golomb-rice-backend.md)
 - **Governing ADRs:** [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [E-ADR-0005](../adr/entropy/E0005-adaptive-golomb-rice.md)
 
 ## Goal

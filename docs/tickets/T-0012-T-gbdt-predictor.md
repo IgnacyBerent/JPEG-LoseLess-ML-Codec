@@ -1,7 +1,6 @@
 # T-0012-T — Tests for gradient-boosted tree ensemble predictor
 
 - **Type:** tests
-- **Depends on:** [T-0012](T-0012-gbdt-predictor.md)
 - **Governing ADRs:** [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -24,8 +23,8 @@ These tests pin GBDT configuration coverage, extracted integer tree inference, Q
 - **Unit tier (unmarked):**
   - Fixed settings (`max_bins=255`, `early_stopping=False`, `random_state=42`) and all 32 grid combinations (loss/learning rate/max_iter/max_leaf_nodes/min_samples_leaf/L2) are accepted/enumerable by training helper per [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md).
   - Extracted quantized tree representation preserves sklearn tree structure/threshold routing in documented integer/fixed-point form; threshold boundary tie routing is deterministic and tested on hand-built trees.
-  - Leaf outputs are signed Q8 int32, baseline included in Q8 integer accumulation (int64), final rounding uses the shared round-half-away-from-zero rule from [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md), and final predictions clamp to `[0, (1 << bit_depth) - 1]` with MED added per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md).
-  - Predictor ID is `gbdt`; `predict`/`predict_channel` batch and stream outputs are bit-identical on random/tiny/edge images; sentinel current/future/later-channel values never affect features/predictions; save/load via joblib bundle from [T-0010](T-0010-model-artifact-bundle-infrastructure.md) preserves predictions.
+  - Leaf outputs are signed Q8 int32, baseline included in Q8 integer accumulation (int64), final rounding uses the shared round-half-away-from-zero rule from T-0004, and final predictions clamp to `[0, (1 << bit_depth) - 1]` with MED added per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md).
+  - Predictor ID is `gbdt`; `predict`/`predict_channel` batch and stream outputs are bit-identical on random/tiny/edge images; sentinel current/future/later-channel values never affect features/predictions; save/load via joblib bundle from T-0010 preserves predictions.
   - Per-channel G/R/B artifacts contain channel-specific quantized trees under `gbdt` metadata/checksums per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md); no channel-identity feature used.
   - Deployed prediction path makes no sklearn `predict`, float matrix/tree calls or file I/O.
 - **Static tier (`@pytest.mark.static`):**

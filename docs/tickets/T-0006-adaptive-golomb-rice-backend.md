@@ -1,7 +1,6 @@
 # T-0006 — Adaptive Golomb-Rice backend and pure EntropyBackend protocol
 
 - **Type:** implementation
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md)
 - **Governing ADRs:** [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [E-ADR-0005](../adr/entropy/E0005-adaptive-golomb-rice.md)
 
 ## Goal

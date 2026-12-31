@@ -1,7 +1,6 @@
 # T-0013-T — Tests for masked CNN predictor
 
 - **Type:** tests
-- **Depends on:** [T-0013](T-0013-masked-cnn-predictor.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
@@ -25,7 +24,7 @@ These tests pin causal mask semantics, quantization determinism, lazy torch boun
   - Config construction supports 16 grid configurations from [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md): layers 2/3, hidden 32/64, loss L1/Laplace NLL (two heads mean/log-scale), learning rate 1e-4/3e-4; fixed AdamW/weight_decay/batch/epochs/patience/clip values are documented/validated in config.
   - First-layer mask zeroes current/future current-channel kernel offsets; output at a pixel depends only on causal 5×5 current-channel neighborhood and allowed previous-channel planes (G/R/B progressive availability). Sentinel future/current/later-channel mutations never change predictions/features, satisfying [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md) and [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md).
   - Quantization helpers implement signed symmetric per-tensor int16 weights/activations with exact rational scales, documented deterministic rounding/clamp and bounded accumulation semantics; integer inference matches documented hand-computable quantization cases and uses no torch/float forward calls per [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md).
-  - Predictor ID is `masked_cnn`; `predict`/`predict_channel` batch/stream outputs are bit-identical on random/tiny/edge images and unchanged after save→load through [T-0010](T-0010-model-artifact-bundle-infrastructure.md) with `torch.load(..., weights_only=True)` (guarded skip with explicit reason if torch/models group absent).
+  - Predictor ID is `masked_cnn`; `predict`/`predict_channel` batch/stream outputs are bit-identical on random/tiny/edge images and unchanged after save→load through T-0010 with `torch.load(..., weights_only=True)` (guarded skip with explicit reason if torch/models group absent).
   - Importing deployed predictor/package works without torch; missing torch at artifact load/training raises clear error mentioning `uv sync --group models`.
   - Per-channel G/R/B `.pt` artifacts/metadata valid under `masked_cnn` per [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) and [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md); raw float checkpoints are not accepted deployment artifacts.
 - **Static tier (`@pytest.mark.static`):**

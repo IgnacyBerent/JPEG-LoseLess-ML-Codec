@@ -1,7 +1,6 @@
 # T-0010-T — Tests for model artifact bundle infrastructure
 
 - **Type:** tests
-- **Depends on:** [T-0010](T-0010-model-artifact-bundle-infrastructure.md)
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md)
 
 ## Goal

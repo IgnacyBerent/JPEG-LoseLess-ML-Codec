@@ -1,7 +1,6 @@
 # T-0008-T — Tests for static context-conditioned rANS backend
 
 - **Type:** tests
-- **Depends on:** [T-0008](T-0008-static-context-conditioned-rans-backend.md)
 - **Governing ADRs:** [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0002](../adr/entropy/E0002-context-conditioned-rans.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal

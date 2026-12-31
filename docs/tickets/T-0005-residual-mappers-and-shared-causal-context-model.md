@@ -1,7 +1,6 @@
 # T-0005 — Residual mappers and shared causal context model
 
 - **Type:** implementation
-- **Depends on:** [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
@@ -33,7 +32,7 @@ Implement deterministic invertible residual mappers (`ZigzagMapper`, `HybridToke
   - Provide batch channel-plane context computation and streaming context computation at a cursor with exact equality; same immutable logic runs in encoder and decoder for all backends.
 - Optional causal bias correction:
   - Shared, reversible, deterministic integer running residual mean estimate per context; default disabled (configurable on facade later), and when enabled encoder and decoder update it identically in processing order.
-  - Contract for enabled mode: estimate `b[ctx] = round_div(sum[ctx], count[ctx])` with round-half-away-from-zero (from [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md)); encoder maps `adjusted = raw_residual - b[ctx]`; decoder recovers `raw_residual = decoded_adjusted + b[ctx]`; after each true raw residual update `sum[ctx] += raw_residual`, `count[ctx] += 1`, and rescale deterministically at a documented `N` threshold to bound integers (e.g., halve both while keeping counts ≥ 1). Initial state is `sum=0, count=0` with `b=0`.
+  - Contract for enabled mode: estimate `b[ctx] = round_div(sum[ctx], count[ctx])` with round-half-away-from-zero (from T-0004); encoder maps `adjusted = raw_residual - b[ctx]`; decoder recovers `raw_residual = decoded_adjusted + b[ctx]`; after each true raw residual update `sum[ctx] += raw_residual`, `count[ctx] += 1`, and rescale deterministically at a documented `N` threshold to bound integers (e.g., halve both while keeping counts ≥ 1). Initial state is `sum=0, count=0` with `b=0`.
   - Bias correction is applied before residual mapping and shared by all backends; no hidden state shared across images.
 - All modules cite governing ADR IDs in module docstrings and follow [coding standards](../standards/code.md) and [docstring standards](../standards/docstrings.md).
 

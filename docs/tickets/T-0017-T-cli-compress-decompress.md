@@ -1,7 +1,6 @@
 # T-0017-T — Tests for CLI compress/decompress wiring and error handling
 
 - **Type:** tests
-- **Depends on:** [T-0017](T-0017-cli-compress-decompress.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md)
 
 ## Goal

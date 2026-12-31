@@ -1,7 +1,6 @@
 # T-0007-T — Tests for adaptive range-coder backend
 
 - **Type:** tests
-- **Depends on:** [T-0007](T-0007-adaptive-range-coder-backend.md)
 - **Governing ADRs:** [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0003](../adr/entropy/E0003-adaptive-range-coder.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal

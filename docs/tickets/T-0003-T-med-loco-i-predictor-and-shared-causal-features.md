@@ -1,7 +1,6 @@
 # T-0003-T — Tests for MED/LOCO-I baseline and shared causal features
 
 - **Type:** tests
-- **Depends on:** [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md)
 - **Governing ADRs:** [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal

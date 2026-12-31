@@ -1,7 +1,6 @@
 # T-0007 — Adaptive context-conditioned range-coder backend
 
 - **Type:** implementation
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md)
 - **Governing ADRs:** [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0003](../adr/entropy/E0003-adaptive-range-coder.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md)
 
 ## Goal
@@ -10,7 +9,7 @@ Implement the adaptive context-conditioned carry-safe range-coder backend with p
 
 ## Context
 
-[E-ADR-0003](../adr/entropy/E0003-adaptive-range-coder.md) selects an adaptive range/arithmetic backend using the shared hybrid token representation and context IDs from [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md). It avoids static histogram header overhead and supports one-pass encoding; encoder/decoder frequency updates must match exactly. The backend implements the pure `EntropyBackend` protocol from [T-0006](T-0006-adaptive-golomb-rice-backend.md).
+[E-ADR-0003](../adr/entropy/E0003-adaptive-range-coder.md) selects an adaptive range/arithmetic backend using the shared hybrid token representation and context IDs from [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md). It avoids static histogram header overhead and supports one-pass encoding; encoder/decoder frequency updates must match exactly. The backend implements the pure `EntropyBackend` protocol from T-0006.
 
 ## In scope
 
@@ -20,7 +19,7 @@ Implement the adaptive context-conditioned carry-safe range-coder backend with p
 
 ## Requirements
 
-- Implement the `EntropyBackend` protocol from [T-0006](T-0006-adaptive-golomb-rice-backend.md): stable `backend_id = "range"`, `mapper_id = "hybrid_token"`, encoder lifecycle, `encode_symbol`, `encode_bypass`, `finish() -> (coder_metadata, payload)`, `start_decoder`, streaming `decode_symbol`, `decode_bypass`.
+- Implement the `EntropyBackend` protocol from T-0006: stable `backend_id = "range"`, `mapper_id = "hybrid_token"`, encoder lifecycle, `encode_symbol`, `encode_bypass`, `finish() -> (coder_metadata, payload)`, `start_decoder`, streaming `decode_symbol`, `decode_bypass`.
 - Per-context adaptive token model over the small magnitude-token alphabet (8-bit `HybridTokenMapper` alphabet size 9; validate `0 <= symbol < alphabet_size`, `0 <= context < context_count`):
   - Initialize each context with a small smoothing distribution: all symbol frequencies `1` (total = `alphabet_size`).
   - After encoding/decoding each symbol, increment that symbol's frequency by 1; if total frequency reaches `4096`, rescale every frequency deterministically to `max(1, (frequency + 1) // 2)` so counts stay positive and bounded. Encoder and decoder perform identical update/rescale operations in the same order after each symbol.

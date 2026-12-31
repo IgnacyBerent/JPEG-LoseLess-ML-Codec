@@ -1,7 +1,6 @@
 # T-0009 — Entropy facade composition and coder metadata serialization
 
 - **Type:** implementation
-- **Depends on:** [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md), [T-0006](T-0006-adaptive-golomb-rice-backend.md), [T-0007](T-0007-adaptive-range-coder-backend.md), [T-0008](T-0008-static-context-conditioned-rans-backend.md)
 - **Governing ADRs:** [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md), [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md), [E-ADR-0005](../adr/entropy/E0005-adaptive-golomb-rice.md)
 
 ## Goal
