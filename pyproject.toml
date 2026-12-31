@@ -5,7 +5,12 @@ description = "Lossless image compression with custom pixel prediction methods"
 readme = "README.md"
 authors = [{ name = "IgnacyBerent", email = "2gb02ignac@gmail.com" }]
 requires-python = ">=3.14"
-dependencies = ["numpy==2.6.0", "pandas==3.1.2"]
+dependencies = [
+    "joblib>=1.6.0",
+    "numpy==2.6.0",
+    "pandas==3.1.2",
+    "scikit-learn>=1.9.1",
+]
 
 [project.scripts]
 jpg-compress = "jpg_compress.cli:main"
@@ -25,6 +30,20 @@ dev = [
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.8",
 ]
+models = [
+    "torch==2.14.1",
+    "triton-rocm>=3.8.0,<3.9 ; sys_platform == 'linux'",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+pytorch-triton-rocm = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+triton-rocm = [{ index = "pytorch-rocm", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.2"
+explicit = true
 
 [tool.mypy]
 python_version = "3.14"

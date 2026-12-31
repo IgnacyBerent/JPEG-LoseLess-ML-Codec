@@ -28,11 +28,15 @@ Use each library both for training and for artifact serialization:
   before final deployment artifacts are saved; quantized coefficients/tensors
   are stored through the library-native serializers and inference uses the
   deterministic integer path.
-- Add runtime dependencies with `uv`:
-  - `scikit-learn`
-  - `torch` (CPU-appropriate wheel preferred; verify Python 3.14 wheel
-    availability before locking)
-  - `joblib` explicitly declared even if normally installed with scikit-learn
+- Dependencies managed with `uv`:
+  - `scikit-learn` and `joblib` in main runtime dependencies;
+  - `torch==2.14.1` in the `models` dependency group, with an explicit
+    `pytorch-rocm` index (`https://download.pytorch.org/whl/rocm7.2`) and
+    `sys_platform == "linux"` source mapping so Linux installs the AMD ROCm
+    `torch 2.14.1+rocm7.2` wheel, plus `triton-rocm` on Linux; non-Linux
+    resolves the standard PyPI wheel;
+  - install with `uv sync --group models` when training/running the masked CNN,
+    keeping default sync/CI from downloading multi-gigabyte wheels.
 - Validate artifact checksums and library/version metadata before loading.
 - Tests cover save → load → predict equality and encoder/decoder prediction
   equality.
@@ -40,9 +44,9 @@ Use each library both for training and for artifact serialization:
 ## Consequences
 
 - Uses standard, well-understood ML tooling and serialization formats.
-- PyTorch/scikit-learn become runtime dependencies because compress/decompress
-  loads trained predictors; installation footprint and Python 3.14 wheel
-  compatibility must be verified.
+- scikit-learn/joblib are installed by default; PyTorch lives in the optional
+  `models` group to keep default sync and CI lightweight. Masked-CNN
+  compress/decompress requires `uv sync --group models`.
 - Serialized joblib/pickle artifacts are trusted local files; `torch.load` uses
   `weights_only=True` to avoid arbitrary code execution.
 - Quantized state must be tested for cross-run determinism; raw floating

@@ -28,6 +28,7 @@ uv run jpg-compress decompress output.mjc -o restored.png
 
 ```bash
 uv sync                                   # install runtime and dev dependencies
+uv sync --group models                    # also install PyTorch (ROCm wheel on Linux)
 uv run ruff format .                      # format code
 uv run ruff check .                       # lint code
 uv run mypy src tests                     # type check
