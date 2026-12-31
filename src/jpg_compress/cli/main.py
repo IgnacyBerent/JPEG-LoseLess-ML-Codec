@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from jpg_compress.benchmark import run_benchmark
+from jpg_compress.cli.benchmark import run_benchmark
 from jpg_compress.codecs.own import compress_file, decompress_file
 
 
