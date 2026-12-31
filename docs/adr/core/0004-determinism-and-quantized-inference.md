@@ -18,27 +18,23 @@ predicted = clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)
 residual = actual - predicted
 ```
 
-For ML predictors:
+For ML predictors, deployment artifacts use fixed-point/integer inference:
 
 - linear/ridge weights and bias are quantized to fixed-point integers after
   training;
 - masked CNN weights/activations are quantized to fixed-point/integer
-  inference (or otherwise guaranteed bit-identical) after training;
-- tree ensembles use deterministic serialization and quantized leaf outputs;
-- quantized model state is saved with library-native serializers per
-  CORE-ADR-0006;
-- encoder batched inference and decoder sequential/wavefront inference must be
-  verified to produce identical predictions;
+  inference after training;
+- tree ensembles use quantized leaf outputs;
 - rounding mode and tie behavior are documented and shared by encoder and
-  decoder.
+  decoder;
+- quantized state is persisted per CORE-ADR-0006.
 
-Tests:
+Determinism tests:
 
-- randomized roundtrip tests for every entropy backend and predictor;
-- causality tests ensuring no future pixel/channel access;
-- equality test between encoder-batch predictions and decoder-sequential
-  predictions on the same image;
-- container CRC corruption test.
+- equality between encoder-batched and decoder-sequential predictions on the
+  same image;
+- equality between predictions before and after model save/load;
+- randomized roundtrip through the combined quantized codec.
 
 ## Consequences
 
@@ -47,7 +43,6 @@ Tests:
 - Quantization slightly changes prediction accuracy compared with float
   inference; measure this as part of model evaluation.
 - Quantized model artifacts are also smaller and portable.
-- Bitstream roundtrip tests become mandatory for both entropy backends.
 
 ## References
 

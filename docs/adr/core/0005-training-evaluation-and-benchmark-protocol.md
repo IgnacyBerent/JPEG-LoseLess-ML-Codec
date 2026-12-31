@@ -16,8 +16,8 @@ Training and evaluation protocol:
 - train each ML predictor on the provided dataset images and evaluate only on
   those same images, as required by the assignment;
 - report results honestly as in-sample; make no claims about unseen images;
-- use fixed random seeds and save model metadata (dataset files, hyperparameters,
-  seed, artifact version/hash);
+- use fixed random seeds and persist training provenance in model metadata
+  (CORE-ADR-0006);
 - use the same training samples/features and same causal channel order across
   linear, GBDT and masked CNN predictors where possible.
 
@@ -42,7 +42,7 @@ Metrics:
 - savings percentage,
 - encode and decode times,
 - compressed payload size including container/header/table overhead,
-- model artifact size reported separately.
+- model artifact size reported separately from compressed payload size.
 
 ## Consequences
 

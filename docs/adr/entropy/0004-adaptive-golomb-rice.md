@@ -20,13 +20,10 @@ predictors and shared context model as the other custom entropy coders.
 Implement **adaptive context-conditioned Golomb-Rice** as the third entropy
 backend baseline.
 
-- Use the shared `ContextModel` ids (E-ADR-0003).
-- Map signed residuals to nonnegative integers with zigzag mapping:
-  `M(e) = 2e` for `e >= 0`, `M(e) = -2e - 1` for `e < 0`.
+- Use the shared `ContextModel` ids, optional bias correction, and
+  `ZigzagMapper` representation from E-ADR-0003.
 - Per context maintain running residual magnitude statistics (JPEG-LS-style
   `A`/`N` accumulators) and derive the Golomb-Rice parameter `k` adaptively.
-- Optionally implement context bias correction (running bias estimate `B`/`N`
-  and correction `C`) before residual mapping, as in LOCO-I/JPEG-LS.
 - Encode each mapped integer with Golomb-Rice: unary quotient plus `k` low
   bits (with deterministic parameter clamps and accumulator rescaling).
 - Encoder and decoder update all context statistics in identical order.
@@ -41,11 +38,10 @@ backend baseline.
 - Expected to be slightly worse than rANS/adaptive range coding when paired
   with the same predictor/contexts, illustrating the value of stronger entropy
   coding.
-- Raises custom codec combinations to `4 predictors × 3 entropy coders = 12`.
 - Provides a direct sanity check that the custom predictor residuals and context
   model behave similarly to JPEG-LS.
-- Accumulator rescaling and bias updates must be covered by randomized
-  roundtrip tests to prevent encoder/decoder drift.
+- Accumulator rescaling must be covered by randomized roundtrip tests to prevent
+  encoder/decoder drift.
 
 ## References
 

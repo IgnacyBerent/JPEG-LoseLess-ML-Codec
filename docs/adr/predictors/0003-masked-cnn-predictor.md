@@ -26,25 +26,21 @@ count manageable.
 Use a **masked CNN predictor** as the neural predictor family.
 
 - Input: 5×5 causal neighborhood in current channel plus already-decoded
-  previous channels in G→R→B order.
+  previous channels under the shared contract (P-ADR-0005, CORE-ADR-0002).
 - Causal masked convolution masks out current pixel and all future positions; only
   decoder-available values enter the network.
 - Small architecture: 2–4 masked/pointwise convolution layers, moderate channel
   width, target tens of thousands to ~100K parameters.
-- Target: residual correction relative to MED/LOCO-I; optionally predict
-  residual distribution parameters (mean/scale or GMM) if entropy pipeline is
-  extended.
+- Target: shared MED-residual target (P-ADR-0005); optionally predict residual
+  distribution parameters (mean/scale or GMM) if entropy pipeline is extended.
 - Loss: L1/MAE first; optionally compare Laplace/GMM negative log-likelihood or
   L2.
-- Per-channel layout: train separate masked CNNs for G, R and B as one
-  `masked_cnn` predictor bundle (P-ADR-0004).
-- Train on sampled causal patches from provided dataset; evaluate only on
-  training images per assignment constraint.
-- Quantize weights/activations to fixed-point/integer inference for bit-exact
-  encode/decode; save quantized state via `torch.save` and metadata under
-  `models/` (CORE-ADR-0006).
-- Raster-order sequential decoding initially; performance optimizations must
-  preserve identical numerics and bitstream.
+- Per-channel layout: masked CNN bundle per P-ADR-0004; training protocol per
+  CORE-ADR-0005.
+- Fixed-point/integer inference per CORE-ADR-0004; quantized state persisted
+  with `torch.save` and metadata per CORE-ADR-0006.
+- Raster-order sequential decoding; performance optimizations must preserve
+  identical numerics and bitstream (CORE-ADR-0002).
 
 ## Consequences
 
@@ -52,8 +48,6 @@ Use a **masked CNN predictor** as the neural predictor family.
   nonlinear features.
 - Higher compute/implementation cost; CPU decoding may be slow, requiring small
   channels, batched causal evaluation or future parallel decoding optimization.
-- Fixed-point quantization required for deterministic lossless reconstruction.
-- Produces 3 channel artifacts bundled as one masked-CNN predictor method.
 - Directly supported by lossless-coding literature, unlike GBDT.
 
 ## References

@@ -39,6 +39,7 @@ file under a category folder.
 | P-ADR-0002 | [Gradient-boosted tree ensemble predictor](predictors/0002-gradient-boosted-tree-ensemble.md)                     |
 | P-ADR-0003 | [Masked CNN predictor](predictors/0003-masked-cnn-predictor.md)                                                   |
 | P-ADR-0004 | [Per-channel model artifacts](predictors/0004-per-channel-model-artifacts.md)                                     |
+| P-ADR-0005 | [Shared ML predictor target, features and interface contract](predictors/0005-shared-ml-predictor-contract.md)     |
 
 ## Scope and constraints
 

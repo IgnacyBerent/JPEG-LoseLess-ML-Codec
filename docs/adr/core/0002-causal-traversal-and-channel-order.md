@@ -45,8 +45,6 @@ Causality contract:
 - Matches LOCO-I/MED and allows the strong north-east neighbor in features.
 - G is predicted spatially first; R uses G; B uses G and R, exploiting color
   redundancy without an explicit reversible color transform.
-- Masked CNN decoding is sequential in raster order; performance optimizations
-  must not alter numerical predictions or bitstream semantics.
 - Boundary behavior must be covered by tests on tiny 1×1, 2×2 and edge images.
 
 ## References

@@ -4,17 +4,12 @@
 
 ## Context
 
-Color channels are processed progressively `G → R → B`. At prediction time the
-available features differ by channel:
-
-- G has only spatial causal neighbors;
-- R has spatial neighbors plus the already decoded G channel;
-- B has spatial neighbors plus decoded G and R channels.
-
-Training separate models per channel lets each model specialize to its feature
-availability and residual statistics. At the same time, users select ML
-predictor methods conceptually as linear, GBDT and masked CNN, not as nine
-separate predictor choices.
+The codec processes channels progressively `G → R → B` (CORE-ADR-0002), so
+available features differ by channel: G has spatial neighbors only, R also has
+G, and B also has G and R. Training separate models per channel lets each model
+specialize to its feature availability and residual statistics. Users still
+select ML predictor methods conceptually as linear, GBDT and masked CNN, not as
+nine separate predictor choices.
 
 ## Decision
 
@@ -42,9 +37,9 @@ models/
         └── metadata.json
 ```
 
-Container headers reference the predictor method ID plus bundle version/hash;
-all three channel artifacts must match the bundle metadata. Saving uses
-library-native serialization per CORE-ADR-0006.
+Bundle metadata carries method ID, version and hash for container references
+(CORE-ADR-0003); serialization follows CORE-ADR-0006. All three channel
+artifacts must match bundle metadata.
 
 Training happens once per `(method, channel)`. Trained artifacts are reused
 across all three entropy coders; changing entropy coder does not require
@@ -54,14 +49,10 @@ retraining.
 
 - Conceptual predictor count remains 4 (LOCO-I + 3 ML methods); physical ML
   artifacts are 9 and training requires 9 fits.
-- Custom codec matrix becomes `4 predictors × 3 entropy coders = 12`
-  combinations.
-- Per-channel specialization can improve prediction but triples model storage;
-  benchmark reports total bundle size separately from compressed image size.
+- Per-channel specialization can improve prediction but triples model storage.
 - All three channel artifacts and metadata/checksums must be validated for
   bundle consistency before decoding.
-- Progressive channel order is fixed; changing channel order or color transform
-  requires retraining all bundles.
+- Changing channel order or color transform requires retraining all bundles.
 
 ## References
 

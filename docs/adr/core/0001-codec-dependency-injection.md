@@ -4,7 +4,7 @@
 
 ## Context
 
-The custom codec must evaluate several prediction methods and two entropy
+The custom codec must evaluate several prediction methods and three entropy
 coders, including every predictor × entropy combination. Hard-coding the
 pipeline would duplicate bitstream and reconstruction logic and make fair
 ablation impossible.
@@ -22,13 +22,10 @@ configuration.
 ```text
 Codec
 ├── Predictor
-└── EntropyCoder (facade)
-    ├── ResidualMapper
-    ├── ContextModel
-    └── EntropyBackend
+└── EntropyCoder (facade; internals in E-ADR-0003)
 ```
 
-Interfaces:
+Codec-boundary interfaces:
 
 - `Predictor` receives causal reconstructed context and returns an integer
   prediction (or signed residual).
@@ -37,16 +34,11 @@ Interfaces:
   - `finish() -> bytes`
   - `start_decoder(data, ...) -> None`
   - `decode_residual(reconstructed_image, position) -> int`
-- `ResidualMapper` maps signed residuals to the backend-appropriate symbol
-  representation and back (E-ADR-0003).
-- `ContextModel` maps reconstructed causal pixels to a context id shared by all
-  entropy backends.
-- `EntropyBackend` is a pure symbol coder (rANS, adaptive range coder or
-  adaptive Golomb-Rice).
 
-The codec owns traversal order, the reconstructed image buffer and pixel
-reconstruction. The entropy facade owns residual representation, context
-assignment and bitstream state.
+Internals of the entropy facade (`ResidualMapper`, `ContextModel`,
+`EntropyBackend`) are specified by E-ADR-0003. The codec owns traversal order,
+the reconstructed image buffer and pixel reconstruction; it does not know the
+entropy facade internals.
 
 Components are selected by stable IDs stored in the container header. Tests
 can inject stub predictors or stub entropy coders; benchmarks compose any
@@ -56,11 +48,8 @@ predictor with any of the three entropy backends.
 
 - Predictor and entropy choices are independently swappable without touching
   the codec loop or container format.
-- Encoder can batch computations for speed while the decoder uses streaming
-  symbol decoding with contexts derived from reconstructed pixels.
-- Contexts are shared by all entropy backends and rANS/adaptive range share
-  hybrid residual mapping, so compression differences isolate the backend
-  algorithm; adaptive Golomb-Rice uses its classical zigzag representation.
+- Encoder can batch computations for speed while the decoder streams residuals
+  using contexts derived from reconstructed pixels.
 - The composition root becomes the only place that constructs concrete
   implementations; components must not instantiate each other directly or rely
   on global state.

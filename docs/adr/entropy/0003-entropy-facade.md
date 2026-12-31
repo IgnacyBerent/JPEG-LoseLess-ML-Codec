@@ -31,20 +31,23 @@ Responsibilities:
 - **ResidualMapper**: deterministic invertible mapping between signed integer
   residuals and the backend's symbol representation; no statistical state.
   Supported mappings:
-  - `ZigzagMapper` for adaptive Golomb-Rice: signed residual → nonnegative
-    integer via the LOCO-I/JPEG-LS zigzag order `0, -1, 1, -2, 2, ...`;
-  - `HybridTokenMapper` for rANS/adaptive range: residual → magnitude token,
-    sign bit and mantissa/raw bits.
+  - `ZigzagMapper` for adaptive Golomb-Rice:
+    `M(e) = 2e` for `e >= 0`, `M(e) = -2e - 1` for `e < 0`, giving the
+    LOCO-I/JPEG-LS order `0, -1, 1, -2, 2, ...`;
+  - `HybridTokenMapper` for rANS/adaptive range: magnitude token
+    `0` if `r == 0` else `bit_length(abs(r))`, a sign bit when `r != 0`, and
+    `token - 1` mantissa/raw bits.
 - **ContextModel**: computes an integer context id from already reconstructed
   causal pixels (quantized local gradients, activity/variance, optionally
   cross-channel differences); same immutable logic runs in encoder and decoder
-  for all three backends. Context count is bounded to control rANS table
-  overhead; optional causal bias correction can live here.
+  for all three backends. Optional causal bias correction (running residual
+  mean estimate) is applied before residual mapping and is shared by all
+  backends.
 - **EntropyBackend**: pure symbol coder over the selected representation:
-  - rANS (E-ADR-0001) and adaptive range coding (E-ADR-0002) consume
-    `(token, context)` plus bypass bits;
-  - adaptive Golomb-Rice (E-ADR-0004) consumes zigzag unsigned residual plus
-    context and selects its adaptive `k`.
+  - rANS (E-ADR-0001) and adaptive range coding (E-ADR-0002) consume the
+    hybrid token stream `(token, context)` plus bypass bits;
+  - adaptive Golomb-Rice (E-ADR-0004) consumes zigzag unsigned residuals plus
+    context.
   Backends do not read images.
 - **Facade**: exposes high-level encode/decode residual operations taking the
   reconstructed image buffer and position, calls context model and mapper,
@@ -55,14 +58,16 @@ representation match decoder streaming calculations exactly.
 
 ## Consequences
 
-- All three entropy coders share exact context ids for a fair comparison.
+- All three entropy coders share exact context ids and optional bias correction
+  for a fair comparison.
 - rANS and adaptive range coding share exact hybrid token representation;
   adaptive Golomb-Rice uses the classical zigzag integer representation.
 - Backend implementations stay pure and independently testable.
 - Swapping context model or mapper later requires no backend changes.
 - The decoder needs a streaming residual API because contexts depend on pixels
   reconstructed by the codec loop.
-- Context model must be strictly causal and tested against future-pixel access.
+- Context model must be strictly causal and tested against future-pixel access
+  (CORE-ADR-0002).
 
 ## References
 

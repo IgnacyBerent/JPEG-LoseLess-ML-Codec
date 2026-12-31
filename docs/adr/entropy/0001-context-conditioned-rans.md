@@ -15,34 +15,28 @@ LOCO-ANS likewise optimizes JPEG-LS using ANS.
 
 ## Decision
 
-Use a **context-conditioned rANS backend** with the shared hybrid residual
-representation from E-ADR-0003.
+Use a **context-conditioned rANS backend** that consumes the shared
+`HybridTokenMapper` representation and `ContextModel` ids from E-ADR-0003.
 
-- Map signed residual `r` to:
-  - magnitude token: `0` if `r == 0`, else `bit_length(abs(r))`;
-  - sign bit when `r != 0`;
-  - `token - 1` mantissa bits.
 - Entropy-code only the magnitude token with rANS using normalized per-context
-  frequency tables.
-- Emit sign and mantissa bits through a raw/bypass bit stream.
+  frequency tables; sign and mantissa bits use the mapper's raw/bypass stream.
 - Use a 32-bit rANS state and normalized frequencies summing to a power of two
   (e.g. `2**12` or `2**14`).
 - Encoder builds static per-context histograms over the image in a first pass,
   serializes compact tables, then encodes tokens in reverse order.
 - Decoder initializes from serialized tables and decodes forward in raster
   order using context ids computed from reconstructed pixels.
-- Keep context count moderate (e.g. 16–32) or merge contexts to control table
-  overhead.
+- Keep context count moderate (e.g. 16–32) or merge contexts to control rANS
+  table overhead.
 
-The backend implements the pure `EntropyBackend` symbol interface; it does not
-read pixels or own mapper/context logic.
+The backend implements the pure `EntropyBackend` interface; it does not read
+pixels or own mapper/context logic.
 
 ## Consequences
 
-- Compression should approach arithmetic coding efficiency and generally beat
-  JPEG-LS adaptive Golomb-Rice when contexts are informative.
+- Compression should approach arithmetic coding efficiency.
 - Two-pass encoder and frequency table header overhead must be included in size
-  measurements.
+  measurements (CORE-ADR-0005).
 - Reverse-order rANS encoding and forward decoding must be roundtrip-tested.
 - Raw bits and rANS tokens use separate logical streams for simplicity and
   determinism.

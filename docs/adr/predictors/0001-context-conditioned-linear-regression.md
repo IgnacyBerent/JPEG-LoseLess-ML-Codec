@@ -16,31 +16,25 @@ error.
 
 Implement a **context-conditioned linear/ridge regression predictor**.
 
-- Target: residual correction relative to MED/LOCO-I:
-  `target = actual_pixel - MED_prediction`.
-- Features: causal spatial neighbors (left, north, north-west, north-east,
-  two-north, two-left), local gradients/activity, MED prediction, and
-  progressive G→R→B already-decoded channel values.
+- Target and feature contract: shared MED-residual target and causal
+  cross-channel features (P-ADR-0005), giving linear input features from
+  neighbors, gradients, activity, MED value and previous channels.
 - Contexts: quantized gradients or K-means clustering over causal features,
   e.g. 8–32 contexts.
-- Training: fit ridge regression per context on dataset pixels; experiment
-  with IRLS/L1/MAE objective and quantile regression based on literature.
-- Per-channel layout: train separate linear artifacts for G, R and B as a
-  bundle under predictor method `linear` (P-ADR-0004); each channel artifact
-  contains its context-specific regression coefficients.
-- Inference: determine context, dot product with quantized fixed-point weights,
-  add MED, deterministic round/clamp.
-- Save sklearn/joblib artifacts and metadata under `models/` (CORE-ADR-0006);
-  train and evaluate only on the provided dataset images per assignment
-  constraint.
+- Training: fit ridge regression per context (training protocol in
+  CORE-ADR-0005); experiment with IRLS/L1/MAE objective and quantile regression
+  based on literature.
+- Per-channel layout: each channel artifact contains its context-specific
+  regression coefficients, bundled under predictor method `linear`
+  (P-ADR-0004).
+- Inference: determine context, dot product with quantized fixed-point weights
+  (CORE-ADR-0004), add MED, deterministic round/clamp.
+- Persist sklearn/joblib artifacts per CORE-ADR-0006.
 
 ## Consequences
 
 - Fast, small, deterministic model with strong baseline gains over MED.
 - Too many contexts overfit 24 images; tune context count and regularization.
-- Fixed-point quantization makes encoder/decoder predictions identical.
-- Produces 3 channel artifacts (one per color channel) bundled as one linear
-  predictor method; context regression heads live inside each artifact.
 - Serves as the classical linear-ML reference for tree and neural predictors.
 
 ## References
