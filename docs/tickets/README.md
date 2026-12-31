@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0003](T-0003-med-loco-i-predictor-and-shared-causal-features.md) | MED/LOCO-I baseline predictor and shared causal feature contract | implementation |
-| [T-0003-T](T-0003-T-med-loco-i-predictor-and-shared-causal-features.md) | Tests for MED/LOCO-I baseline and shared causal features | tests |
 | [T-0004](T-0004-fixed-point-primitives-and-predictor-contract.md) | Fixed-point primitives, predictor protocol and registry/bundle contract | implementation |
 | [T-0004-T](T-0004-T-fixed-point-primitives-and-predictor-contract.md) | Tests for fixed-point primitives and predictor contract | tests |
 | [T-0005](T-0005-residual-mappers-and-shared-causal-context-model.md) | Residual mappers and shared causal context model | implementation |
