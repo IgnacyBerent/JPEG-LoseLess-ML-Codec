@@ -75,6 +75,31 @@ def test_container_bytes_header_matches_payload_crc() -> None:
     assert raw[8 + header_length :] == payload
 
 
+def test_container_factory_v2_derives_section_lengths_and_model_reference() -> None:
+    payload = b"payload-for-v2"
+    coder_metadata = b"metadata-bytes"
+    raw = build_container_bytes(
+        payload=payload,
+        coder_metadata=coder_metadata,
+        width=9,
+        height=6,
+        bit_depth=10,
+        predictor="linear",
+    )
+    header_length = int.from_bytes(raw[4:8], "big")
+    decoded_header = json.loads(raw[8 : 8 + header_length].decode("utf-8"))
+
+    assert decoded_header["version"] == 2
+    assert decoded_header["predictor"] == "linear"
+    assert decoded_header["model_id"] == "linear"
+    assert decoded_header["model_version"] == "v1"
+    assert isinstance(decoded_header["model_hash"], str)
+    assert len(decoded_header["model_hash"]) == 64
+    assert decoded_header["coder_metadata_length"] == len(coder_metadata)
+    assert decoded_header["payload_length"] == len(payload)
+    assert raw[8 + header_length :] == coder_metadata + payload
+
+
 def test_model_bundle_factory_derives_hashes_from_artifacts(tmp_path: Path) -> None:
     bundle_dir = build_model_bundle(tmp_path / "models", method="masked_cnn")
     metadata = cast(
