@@ -12,7 +12,7 @@ governing ADR in its module docstring.
 | Standard                    | Covers                                                                                         |
 | --------------------------- | ---------------------------------------------------------------------------------------------- |
 | [Code](code.md)             | Naming, package boundaries, causality, deterministic inference, DI, container validation, layout |
-| [Docstrings](docstrings.md) | Google style, the code-versus-Markdown boundary, module pointers to ADRs                       |
+| [Docstrings](docstrings.md) | Google style, the code-versus-Markdown boundary, notation/units and examples, module pointers to ADRs |
 | [Testing](testing.md)       | Tiers, markers, fixtures/factories, test quality, commands, CI behaviour, bug-loop rule        |
 
 The decisions behind these rules are indexed in the

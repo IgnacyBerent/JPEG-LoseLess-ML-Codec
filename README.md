@@ -43,4 +43,5 @@ CI runs formatting, linting, type checking, and tests on every push and pull req
 
 Architecture decision records live in [`docs/adr/`](docs/adr/README.md);
 normative wire formats, schemas and formulas live in
-[`docs/specs/`](docs/specs/README.md).
+[`docs/specs/`](docs/specs/README.md); documentation and coding conventions live
+in [`docs/standards/`](docs/standards/README.md).

@@ -5,15 +5,19 @@ contracts of C-ADR-0002 and the deterministic numeric path of C-ADR-0004, plus
 the trusted validated image boundary.
 
 Canonical buffers are ``(height, width, 3)`` NumPy arrays with last axis in
-progressive G -> R -> B order (index 0 G, 1 R, 2 B). Traversal is channel-major
-G -> R -> B, then row-major raster order within each plane. At cursor
-``(channel, row, col)`` only strictly causal spatial offsets of the current
-channel (``dr < 0`` or ``dr == 0 and dc < 0``) and already-decoded earlier
-channels are readable. Out-of-bounds reads return the fixed fallback
-``1 << (bit_depth - 1)`` (128 for 8-bit) without clamping. Public helpers
-validate canonical buffers, cursors, channels, bit depths and causal offsets,
-raising ``TypeError`` or ``ValueError`` on violation. Batch extraction matches
-streaming extraction via :func:`extract_causal_neighborhood`.
+progressive G -> R -> B order (index 0 G, 1 R, 2 B). Rows increase downward and
+columns increase rightward. Traversal is channel-major G -> R -> B: each
+channel plane is visited in row-major raster order (row 0 left to right, then
+row 1, ...) before the next channel starts. A cursor is ``(channel, row, col)``.
+A spatial offset ``(dr, dc)`` changes the row by ``dr`` and column by ``dc`` in
+pixels; a same-channel read is strictly causal only when it targets an already
+reconstructed position (an earlier row, or the left part of the current row),
+while a negative channel delta reads a fully reconstructed earlier channel.
+Out-of-bounds reads return the fixed fallback ``1 << (bit_depth - 1)`` (128 for
+8-bit) without clamping. Public helpers validate canonical buffers, cursors,
+channels, bit depths and causal offsets, raising ``TypeError`` or ``ValueError``
+on violation. Batch extraction matches streaming extraction via
+:func:`extract_causal_neighborhood`.
 """
 
 from collections.abc import Iterator, Sequence
@@ -358,6 +362,8 @@ def _resolve_offset(offset: CausalOffset, current_channel: int) -> tuple[int, in
         raise ValueError(
             f"Offset {offset!r} reads a later channel relative to channel {current_channel}."
         )
+    # A zero channel delta stays in the current channel and must land on an earlier raster
+    # position; a negative delta reads an already reconstructed channel at any offset.
     if channel_delta == 0 and not (dr < 0 or (dr == 0 and dc < 0)):
         raise ValueError(
             f"Offset {offset!r} is not strictly causal for the current channel; "
