@@ -141,10 +141,11 @@ def quantize_q[T: int | np.ndarray](
 ) -> T:
     """Quantize whole-unit integer values into signed Q-format fixed point.
 
-    Scaling by ``fractional_bits`` is an exact left shift; saturation to
-    ``bits`` (default 32) is the only lossy step. Requires
-    ``0 <= fractional_bits < bits``; array inputs also require ``bits <= 64``
-    and ``fractional_bits <= 62``.
+    A Q-format value stores the real number ``stored / 2**fractional_bits``.
+    Scaling by ``fractional_bits`` is an exact left shift that multiplies by
+    ``2**fractional_bits``; saturation to ``bits`` (default 32) is the only
+    lossy step. Requires ``0 <= fractional_bits < bits``; array inputs also
+    require ``bits <= 64`` and ``fractional_bits <= 62``.
     """
     _validate_q_format(fractional_bits, bits)
     if isinstance(value, np.ndarray):

@@ -6,6 +6,13 @@ consequences; these specifications hold the exact contracts that encoders and
 decoders must reproduce. Changing a specification changes the bitstream or model
 contract and follows the governing ADRs.
 
+Specifications are written to be readable by someone new to the codec: terms,
+symbols and units (pixels, samples, bits, rows, columns, channels and cursor
+positions) are defined before use, and non-obvious formulas, offsets, rounding
+and bit operations include plain-language explanations and concrete examples.
+Documentation style rules live in the
+[docstring standard](../standards/docstrings.md#documentation-quality).
+
 | Specification                                                                               | Normative content                                                                                                                         | Governing ADRs                     |
 | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | [causal-traversal.md](causal-traversal.md)                                                   | Canonical buffers, channel order, causal offsets and boundary fallback                                                                     | C-ADR-0002                         |

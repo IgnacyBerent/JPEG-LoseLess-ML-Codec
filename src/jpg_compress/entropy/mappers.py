@@ -155,6 +155,7 @@ def _zigzag_encode(value: int) -> int:
 
 
 def _zigzag_decode(value: int) -> int:
+    # Even symbols are non-negative residuals, odd symbols negative; undo the zigzag doubling.
     if value % 2 == 0:
         return value // 2
     return -(value + 1) // 2

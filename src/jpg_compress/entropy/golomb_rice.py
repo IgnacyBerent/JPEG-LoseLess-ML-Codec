@@ -266,7 +266,7 @@ class _BitWriter:
         while remaining:
             space = _BITS_PER_BYTE - self._bit_count
             take = space if space < remaining else remaining
-            # Take the next MSB chunk and mask it to 'take' bits.
+            # Shift out already-written high bits, then mask the low 'take' bits.
             chunk = (value >> (remaining - take)) & ((1 << take) - 1)
             self._current = (self._current << take) | chunk
             self._bit_count += take
@@ -328,7 +328,7 @@ class _BitReader:
             if byte_index >= length:
                 raise ValueError("Golomb-Rice payload is truncated or overrun.")
             bit = (payload[byte_index] >> (_BITS_PER_BYTE - 1 - bit_index)) & 1
-            # Shift remainder left so the k bits accumulate MSB-first.
+            # Shift left to append the next bit at the low end in MSB-first order.
             remainder = (remainder << 1) | bit
             bit_index += 1
             if bit_index == _BITS_PER_BYTE:

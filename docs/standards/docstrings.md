@@ -31,6 +31,41 @@ def decode_residual(reconstructed: ndarray, row: int, col: int, channel: int) ->
 Only include the sections that carry information. A one-line summary is enough
 when the signature and name say the rest.
 
+## Documentation quality
+
+Specifications, standards, READMEs and code documentation are written for a
+reader who does not already know the codec's vocabulary. The same readability
+rules apply to all of them:
+
+- **Define notation, terms and units before first use.** Introduce concepts
+  such as row, column, channel, cursor, raster order and channel-major traversal
+  before referring to them; state what each symbol in a formula means and its
+  units (pixels, samples, bits, bytes) when it first appears. Do not rely on an
+  undefined inequality such as `dr < 0` to explain an offset; define `(dr, dc)`
+  as row/column displacement in pixels and give directions and examples.
+- **Explain rules in plain language.** A formula or bit operation is followed
+  by a short explanation of what it computes in words. "Strictly causal" is
+  explained in terms of already reconstructed samples in traversal order, not
+  only as a formula. Bit shifts, masks, packing, rounding ties, bias and
+  rescaling state what they do locally (for example, a left shift scales by
+  `2**n`, a mask selects the low `n` bits, or a rescale halves a bounded
+  accumulator).
+- **Give concrete examples for non-obvious rules.** Offsets, bit operations,
+  rounding ties, quantizers, context packing, variance and Golomb-Rice
+  quotient/remainder steps include a small worked example (such as
+  `(-1, 0)` meaning one row above, or `s = 13, k = 2` encoding quotient `3` and
+  remainder `1`).
+- **Avoid unexplained abbreviations and jargon.** Expand an acronym or initialism
+  at first use, and prefer plain terms over shorthand that only an existing
+  implementation reveals.
+- **Describe the contract, not volatile implementation details.** Specifications
+  and standards state observable behavior, formulas and schemas rather than
+  internal helper names, method names or exact error-message wording that can
+  change without changing the contract.
+- **Keep normative content complete.** Rewriting for readability may reorganize
+  wording and add explanations or examples, but must not drop a rule, range,
+  validation step or tie-breaking detail.
+
 ## What goes in code
 
 - **One symbol's contract** — preconditions, mutation of buffers, causal
@@ -39,8 +74,10 @@ when the signature and name say the rest.
 - **The why and non-obvious local operations** — a format constraint, a
   causal-safety rationale, a protocol quirk, a numeric tie-breaking choice, a
   deliberate deviation, or the local meaning of an otherwise opaque operation
-  such as a bit shift, mask, packed field or accumulator rescale. Prefer a
-  clear name or helper over narrating the next line, and do not restate whole
+  such as a bit shift, mask, packed field or accumulator rescale (state what
+  the operation does locally, for example scaling by `2**n`, selecting low
+  bits, inserting a bit at the low end or rounding ties away from zero). Prefer
+  a clear name or helper over narrating the next line, and do not restate whole
   algorithms or spec formulas here.
 - **Module docstrings for modules implementing an ADR decision** — state the
   governing ADR ID (for example `C-ADR-0002`) and the contract the module owns.
