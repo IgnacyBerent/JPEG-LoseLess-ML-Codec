@@ -57,7 +57,7 @@ _SPATIAL_OFFSET_LENGTH: Final = 2
 _CHANNEL_OFFSET_LENGTH: Final = 3
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ImageSpec:
     """Validated image dimensions, bit depth and sample-range contract.
 

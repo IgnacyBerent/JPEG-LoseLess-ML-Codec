@@ -15,6 +15,11 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 
 from jpg_compress.codecs.codec import Codec, EncodedPayload
+from jpg_compress.contracts import (
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.entropy.base import EntropyCoder, TrustedEntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
@@ -36,17 +41,18 @@ WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
 WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID,)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SelectionKey:
     """Immutable identity of one configured codec graph in a session cache.
 
-    Model-reference fields carry validated container-header values for decode
-    selections.
+    Component IDs are typed wire enums normalized at construction; raw stable
+    wire strings are accepted at this internal boundary. Model-reference fields
+    carry validated container-header values for decode selections.
     """
 
-    predictor_id: str
-    entropy_id: str
-    context_model_id: str = CONTEXT_MODEL_ID
+    predictor_id: PredictorIdType
+    entropy_id: EntropyBackendIdType
+    context_model_id: ContextModelIdType = ContextModelIdType.SHARED_CAUSAL
     bit_depth: int = DEFAULT_BIT_DEPTH
     model: str | Path | None = None
     models_root: Path | None = None
@@ -55,6 +61,20 @@ class SelectionKey:
     model_hash: str | None = None
 
     def __post_init__(self) -> None:
+        if not isinstance(self.predictor_id, PredictorIdType):
+            object.__setattr__(self, "predictor_id", PredictorIdType(self.predictor_id))
+        if not isinstance(self.entropy_id, EntropyBackendIdType):
+            object.__setattr__(
+                self,
+                "entropy_id",
+                EntropyBackendIdType(self.entropy_id),
+            )
+        if not isinstance(self.context_model_id, ContextModelIdType):
+            object.__setattr__(
+                self,
+                "context_model_id",
+                ContextModelIdType(self.context_model_id),
+            )
         if isinstance(self.model, Path):
             object.__setattr__(self, "model", str(self.model))
         elif self.model is not None and not isinstance(self.model, str):
@@ -124,9 +144,9 @@ class CompositionSession:
                 is unsupported, or entropy compatibility fails.
         """
         selection = SelectionKey(
-            predictor_id=predictor_id,
-            entropy_id=entropy_id,
-            context_model_id=context_model_id,
+            predictor_id=PredictorIdType(predictor_id),
+            entropy_id=EntropyBackendIdType(entropy_id),
+            context_model_id=ContextModelIdType(context_model_id),
             bit_depth=bit_depth,
             model=model,
             models_root=models_root,
@@ -249,9 +269,9 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
     """
     active_session = session if session is not None else CompositionSession()
     selection = SelectionKey(
-        predictor_id=predictor_id,
-        entropy_id=entropy_id,
-        context_model_id=context_model_id,
+        predictor_id=PredictorIdType(predictor_id),
+        entropy_id=EntropyBackendIdType(entropy_id),
+        context_model_id=ContextModelIdType(context_model_id),
         bit_depth=bit_depth,
         model=model,
         models_root=models_root,
@@ -325,7 +345,7 @@ def _validate_selection_model_input(selection: SelectionKey) -> None:
         return
     if selection.model is not None:
         raise ValueError(
-            f"Predictor {selection.predictor_id!r} requires no model; "
+            f"Predictor {str(selection.predictor_id)!r} requires no model; "
             f"explicit model reference {selection.model!s} is unsupported."
         )
     reference_fields = (
@@ -337,7 +357,7 @@ def _validate_selection_model_input(selection: SelectionKey) -> None:
     if supplied:
         details = ", ".join(f"{name}={value!r}" for name, value in supplied)
         raise ValueError(
-            f"Predictor {selection.predictor_id!r} requires no model reference; "
+            f"Predictor {str(selection.predictor_id)!r} requires no model reference; "
             f"unsupported selection model reference fields: {details}."
         )
 
@@ -347,29 +367,31 @@ def _validate_selection_ids(selection: SelectionKey) -> None:
     if descriptor.predictor_id not in WIRED_PREDICTOR_IDS:
         wired = ", ".join(WIRED_PREDICTOR_IDS)
         raise ValueError(
-            f"Predictor {selection.predictor_id!r} is not wired in stage 1; "
+            f"Predictor {str(selection.predictor_id)!r} is not wired in stage 1; "
             f"wired predictor IDs: {wired}."
         )
-    if selection.context_model_id not in WIRED_CONTEXT_MODEL_IDS:
+    context_model_id = selection.context_model_id
+    if context_model_id not in WIRED_CONTEXT_MODEL_IDS:
         wired = ", ".join(WIRED_CONTEXT_MODEL_IDS)
-        if selection.context_model_id in CONTEXT_MODEL_IDS:
+        if context_model_id in CONTEXT_MODEL_IDS:
             raise ValueError(
-                f"Context model {selection.context_model_id!r} is not wired in stage 1; "
+                f"Context model {str(context_model_id)!r} is not wired in stage 1; "
                 f"wired context model IDs: {wired}."
             )
         raise ValueError(
-            f"Unknown or not-yet-wired context model ID {selection.context_model_id!r}; "
+            f"Unknown or not-yet-wired context model ID {str(context_model_id)!r}; "
             f"wired context model IDs: {wired}."
         )
-    if selection.entropy_id not in ENTROPY_IDS:
+    entropy_id = selection.entropy_id
+    if entropy_id not in ENTROPY_IDS:
         known = ", ".join(sorted(ENTROPY_IDS))
         raise ValueError(
-            f"Unknown entropy coder ID {selection.entropy_id!r}; known entropy IDs: {known}."
+            f"Unknown entropy coder ID {str(entropy_id)!r}; known entropy IDs: {known}."
         )
-    if selection.entropy_id not in WIRED_ENTROPY_IDS:
+    if entropy_id not in WIRED_ENTROPY_IDS:
         wired = ", ".join(WIRED_ENTROPY_IDS)
         raise ValueError(
-            f"Entropy coder {selection.entropy_id!r} is not wired in stage 1; "
+            f"Entropy coder {str(entropy_id)!r} is not wired in stage 1; "
             f"wired entropy IDs: {wired}."
         )
 
@@ -388,16 +410,16 @@ def _build_predictor(predictor_id: str, bundle: object | None) -> TrustedPredict
     predictor = get_predictor_factory(predictor_id)(bundle=bundle)
     if not isinstance(predictor, Predictor):
         raise TypeError(
-            f"Resolved predictor for {predictor_id!r} does not implement the Predictor protocol."
+            f"Resolved predictor for {str(predictor_id)!r} does not implement the Predictor protocol."
         )
     if predictor.predictor_id != predictor_id:
         raise ValueError(
             f"Resolved predictor ID {predictor.predictor_id!r} does not match "
-            f"requested predictor ID {predictor_id!r}."
+            f"requested predictor ID {str(predictor_id)!r}."
         )
     if not isinstance(predictor, TrustedPredictor):
         raise TypeError(
-            f"Resolved predictor for {predictor_id!r} does not implement the "
+            f"Resolved predictor for {str(predictor_id)!r} does not implement the "
             "trusted Predictor protocol."
         )
     return predictor
@@ -407,7 +429,8 @@ def _build_context_model(context_model_id: str) -> ContextModel:
     if context_model_id not in WIRED_CONTEXT_MODEL_IDS:
         wired = ", ".join(WIRED_CONTEXT_MODEL_IDS)
         raise ValueError(
-            f"Context model {context_model_id!r} is not wired; wired context model IDs: {wired}."
+            f"Context model {str(context_model_id)!r} is not wired; "
+            f"wired context model IDs: {wired}."
         )
     from jpg_compress.entropy.context import ContextModel  # noqa: PLC0415
 
@@ -417,7 +440,9 @@ def _build_context_model(context_model_id: str) -> ContextModel:
 def _build_entropy(entropy_id: str, context_model: ContextModel) -> TrustedEntropyCoder:
     if entropy_id not in WIRED_ENTROPY_IDS:
         wired = ", ".join(WIRED_ENTROPY_IDS)
-        raise ValueError(f"Entropy coder {entropy_id!r} is not wired; wired entropy IDs: {wired}.")
+        raise ValueError(
+            f"Entropy coder {str(entropy_id)!r} is not wired; wired entropy IDs: {wired}."
+        )
     from jpg_compress.entropy.facade import EntropyCoderFacade  # noqa: PLC0415
     from jpg_compress.entropy.golomb_rice import GolombRiceBackend  # noqa: PLC0415
     from jpg_compress.entropy.mappers import ZigzagMapper  # noqa: PLC0415
@@ -430,12 +455,12 @@ def _build_entropy(entropy_id: str, context_model: ContextModel) -> TrustedEntro
     )
     if not isinstance(entropy, EntropyCoder):
         raise TypeError(
-            f"Resolved entropy coder for {entropy_id!r} does not implement the "
+            f"Resolved entropy coder for {str(entropy_id)!r} does not implement the "
             "EntropyCoder protocol."
         )
     if not isinstance(entropy, TrustedEntropyCoder):
         raise TypeError(
-            f"Resolved entropy coder for {entropy_id!r} does not implement the "
+            f"Resolved entropy coder for {str(entropy_id)!r} does not implement the "
             "trusted EntropyCoder protocol."
         )
     return entropy

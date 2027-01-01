@@ -20,7 +20,11 @@ trusted immutable contracts inward:
   `StrEnum` types and strict, frozen, extra-forbidding Pydantic models for the
   container header JSON, coder metadata, Golomb-Rice backend metadata, CLI
   requests and the reserved model-bundle metadata shape (artifact loading and
-  hash validation remain T-0012's responsibility).
+  hash validation remain T-0012's responsibility). Enum-typed wire-ID fields
+  use field-level `Field(strict=False)` annotations plus one shared pre-guard
+  that rejects non-string/non-enum inputs (such as bytes, numbers and booleans)
+  before Pydantic's native lax enum coercion accepts raw wire strings or enum
+  members and rejects unknown string IDs.
 - Existing module-level stable string constants remain bit-compatible wire
   values; enums are introduced where they improve typed contracts without
   rewriting unrelated interfaces.
@@ -33,10 +37,13 @@ trusted immutable contracts inward:
   and reports failures through `parser.error` (argparse exit), while
   `cli/benchmark.py` validates its request and prints the error to stderr before
   `sys.exit(1)` rather than always raising a domain `ValueError`.
-- `utils/pixels.py` defines a frozen, non-Pydantic `ImageSpec` carrying
-  dimensions, bit depth, maximum sample and boundary fallback. The public codec
-  boundary validates a canonical buffer once and reuses trusted image metadata
-  internally.
+- `utils/pixels.py` defines a frozen, slotted, non-Pydantic `ImageSpec`
+  carrying dimensions, bit depth, maximum sample and boundary fallback. The
+  public codec boundary validates a canonical buffer once and reuses trusted
+  image metadata internally. Internal immutable value objects such as
+  `SelectionKey`, `ContainerHeader` and `OwnCodecSpec` are frozen/slotted and
+  normalize raw wire strings to the wire-ID enums at construction (the enums
+  remain plain `str` values in JSON serialization).
 - Pydantic is never used in pixel prediction, context computation, residual
   mapping or entropy bitstream loops.
 - These validations remain explicit rather than delegated to schemas: magic and

@@ -28,8 +28,8 @@ def compress_file(request: CompressRequest) -> None:
     """
     input_path = request.input
     output_path = request.output
-    predictor = request.predictor.value
-    entropy = request.entropy.value
+    predictor = request.predictor
+    entropy = request.entropy
     model = str(request.model_path) if request.model_path is not None else None
 
     session = CompositionSession()

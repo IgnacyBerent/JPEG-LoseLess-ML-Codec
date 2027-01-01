@@ -132,7 +132,10 @@ def test_start_decoder_rejects_malformed_metadata_fails(metadata: bytes, message
         (
             "backend_id",
             "other_backend",
-            "Unknown Golomb-Rice metadata backend_id ID 'other_backend'",
+            (
+                "Invalid Golomb-Rice coder metadata: backend_id: "
+                "Input should be 'golomb_rice', 'range' or 'rans'"
+            ),
         ),
         (
             "backend_id",

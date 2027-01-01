@@ -165,6 +165,7 @@ def test_image_spec_rejects_invalid_preconditions_and_buffers_fails() -> None:
         ImageSpec.from_buffer(np.empty((0, 2, 3), dtype=np.uint8))
     spec = ImageSpec(width=1, height=1)
     field = "width"
+    assert not hasattr(spec, "__dict__")
     with pytest.raises(FrozenInstanceError):
         setattr(spec, field, 2)
 

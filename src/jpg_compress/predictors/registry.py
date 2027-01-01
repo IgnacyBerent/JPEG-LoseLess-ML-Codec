@@ -28,7 +28,7 @@ PREDICTOR_IDS: Final[tuple[str, ...]] = (
 MODEL_BUNDLE_CHANNELS: Final[tuple[str, str, str]] = ("G", "R", "B")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PredictorDescriptor:
     """Immutable registry descriptor for one stable predictor ID.
 

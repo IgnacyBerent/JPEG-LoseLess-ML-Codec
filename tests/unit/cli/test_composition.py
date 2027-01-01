@@ -21,6 +21,11 @@ from jpg_compress.cli.composition import (
     encode_image,
 )
 from jpg_compress.codecs.codec import Codec
+from jpg_compress.contracts import (
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.format import ContainerHeader, read_container
 from jpg_compress.utils.pixels import CHANNEL_COUNT
 from tests.factories import (
@@ -70,15 +75,15 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
 @pytest.mark.parametrize(
     ("predictor_id", "entropy_id", "context_model_id", "message"),
     [
-        ("unknown", "golomb_rice", "shared_causal", "Unknown predictor ID 'unknown'"),
+        ("unknown", "golomb_rice", "shared_causal", "'unknown' is not a valid PredictorIdType"),
         ("linear", "golomb_rice", "shared_causal", "Predictor 'linear' is not wired in stage 1"),
-        ("loco_i", "unknown", "shared_causal", "Unknown entropy coder ID 'unknown'"),
+        ("loco_i", "unknown", "shared_causal", "'unknown' is not a valid EntropyBackendIdType"),
         ("loco_i", "range", "shared_causal", "Entropy coder 'range' is not wired in stage 1"),
         (
             "loco_i",
             "golomb_rice",
             "unknown",
-            "Unknown or not-yet-wired context model ID 'unknown'",
+            "'unknown' is not a valid ContextModelIdType",
         ),
     ],
     ids=[
@@ -126,9 +131,9 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
     ):
         session = CompositionSession()
         selection = SelectionKey(
-            predictor_id="loco_i",
-            entropy_id="golomb_rice",
-            context_model_id="shared_causal",
+            predictor_id=PredictorIdType.LOCO_I,
+            entropy_id=EntropyBackendIdType.GOLOMB_RICE,
+            context_model_id=ContextModelIdType.SHARED_CAUSAL,
             model_id=model_id,
             model_version=model_version,
             model_hash=model_hash,
@@ -324,9 +329,9 @@ def test_composition_session_caches_selection_keys_and_handles_model_roots_passe
 ) -> None:
     session = CompositionSession()
     selection = SelectionKey(
-        predictor_id="loco_i",
-        entropy_id="golomb_rice",
-        context_model_id="shared_causal",
+        predictor_id=PredictorIdType.LOCO_I,
+        entropy_id=EntropyBackendIdType.GOLOMB_RICE,
+        context_model_id=ContextModelIdType.SHARED_CAUSAL,
     )
     first = session.prepare("loco_i", "golomb_rice", "shared_causal")
     second = session.prepare("loco_i", "golomb_rice", "shared_causal")
@@ -334,10 +339,24 @@ def test_composition_session_caches_selection_keys_and_handles_model_roots_passe
     assert first is second is third
     initial_selections = session.prepared_selections
     assert initial_selections == (selection,)
-    assert hash(selection) == hash(SelectionKey("loco_i", "golomb_rice", "shared_causal"))
+    typed_key = SelectionKey(
+        PredictorIdType.LOCO_I,
+        EntropyBackendIdType.GOLOMB_RICE,
+        ContextModelIdType.SHARED_CAUSAL,
+    )
+    assert hash(selection) == hash(typed_key)
     assert SelectionKey(
-        "loco_i", "golomb_rice", "shared_causal", model=Path("models/linear/v1")
-    ) == SelectionKey("loco_i", "golomb_rice", "shared_causal", model="models/linear/v1")
+        PredictorIdType.LOCO_I,
+        EntropyBackendIdType.GOLOMB_RICE,
+        ContextModelIdType.SHARED_CAUSAL,
+        model=Path("models/linear/v1"),
+    ) == SelectionKey(
+        PredictorIdType.LOCO_I,
+        EntropyBackendIdType.GOLOMB_RICE,
+        ContextModelIdType.SHARED_CAUSAL,
+        model="models/linear/v1",
+    )
+    assert not hasattr(selection, "__dict__")
     mutable_selection = cast(Any, selection)
     with pytest.raises(FrozenInstanceError):
         mutable_selection.bit_depth = 16
@@ -349,11 +368,82 @@ def test_composition_session_caches_selection_keys_and_handles_model_roots_passe
     assert len({id(first), id(rooted_a), id(rooted_b)}) == 3
     all_selections = session.prepared_selections
     assert all_selections == (
-        SelectionKey("loco_i", "golomb_rice", "shared_causal"),
-        SelectionKey("loco_i", "golomb_rice", "shared_causal", models_root=root_a),
-        SelectionKey("loco_i", "golomb_rice", "shared_causal", models_root=root_b),
+        typed_key,
+        SelectionKey(
+            PredictorIdType.LOCO_I,
+            EntropyBackendIdType.GOLOMB_RICE,
+            ContextModelIdType.SHARED_CAUSAL,
+            models_root=root_a,
+        ),
+        SelectionKey(
+            PredictorIdType.LOCO_I,
+            EntropyBackendIdType.GOLOMB_RICE,
+            ContextModelIdType.SHARED_CAUSAL,
+            models_root=root_b,
+        ),
     )
     assert session.prepare_key(all_selections[1]) is rooted_a
+
+
+def test_selection_key_and_container_header_normalize_wire_ids_to_enums_passes(
+    tmp_path: Path,
+) -> None:
+    raw_key = SelectionKey(
+        cast(PredictorIdType, "loco_i"),
+        cast(EntropyBackendIdType, "golomb_rice"),
+        cast(ContextModelIdType, "shared_causal"),
+    )
+    typed_key = SelectionKey(
+        PredictorIdType.LOCO_I,
+        EntropyBackendIdType.GOLOMB_RICE,
+        ContextModelIdType.SHARED_CAUSAL,
+    )
+    assert raw_key == typed_key
+    assert raw_key.predictor_id is PredictorIdType.LOCO_I
+    assert raw_key.entropy_id is EntropyBackendIdType.GOLOMB_RICE
+    assert raw_key.context_model_id is ContextModelIdType.SHARED_CAUSAL
+    assert not hasattr(raw_key, "__dict__")
+    with pytest.raises(ValueError, match=re.escape("'unknown' is not a valid PredictorIdType")):
+        SelectionKey(cast(PredictorIdType, "unknown"), EntropyBackendIdType.GOLOMB_RICE)
+    with pytest.raises(
+        ValueError, match=re.escape("'unknown' is not a valid EntropyBackendIdType")
+    ):
+        SelectionKey(PredictorIdType.LOCO_I, cast(EntropyBackendIdType, "unknown"))
+    with pytest.raises(ValueError, match=re.escape("'unknown' is not a valid ContextModelIdType")):
+        SelectionKey(
+            PredictorIdType.LOCO_I,
+            EntropyBackendIdType.GOLOMB_RICE,
+            cast(ContextModelIdType, "unknown"),
+        )
+
+    raw_header = build_container_header(predictor="loco_i", entropy="golomb_rice")
+    from_header = SelectionKey.from_header(raw_header)
+    assert from_header.predictor_id is PredictorIdType.LOCO_I
+    assert from_header.entropy_id is EntropyBackendIdType.GOLOMB_RICE
+    assert from_header.context_model_id is ContextModelIdType.SHARED_CAUSAL
+
+    path = tmp_path / "normalized.mjc"
+    encode_image(
+        build_image(height=1, width=1, seed=DEFAULT_SEED),
+        path,
+        predictor_id="loco_i",
+        entropy_id="golomb_rice",
+        context_model_id="shared_causal",
+    )
+    header, _ = read_container(path)
+    assert header.predictor is PredictorIdType.LOCO_I
+    assert header.entropy is EntropyBackendIdType.GOLOMB_RICE
+    assert header.context_model is ContextModelIdType.SHARED_CAUSAL
+    assert not hasattr(header, "__dict__")
+    with pytest.raises(FrozenInstanceError):
+        cast(Any, header).predictor = PredictorIdType.LINEAR
+    raw = path.read_bytes()
+    header_length = int.from_bytes(raw[4:8], "big")
+    raw_header_json = _parse_json_object(raw[8 : 8 + header_length])
+    assert raw_header_json["predictor"] == "loco_i"
+    assert raw_header_json["entropy"] == "golomb_rice"
+    assert raw_header_json["context_model"] == "shared_causal"
+    assert type(raw_header_json["predictor"]) is str
 
 
 def test_prepare_for_header_and_prepared_codec_sequential_reuse_passes(
@@ -379,14 +469,15 @@ def test_prepare_for_header_and_prepared_codec_sequential_reuse_passes(
     ml_header = build_container_header(predictor="linear", entropy="golomb_rice")
     ml_selection = SelectionKey.from_header(ml_header, models_root=Path("models"))
     assert ml_selection == SelectionKey(
-        predictor_id="linear",
-        entropy_id="golomb_rice",
-        context_model_id="shared_causal",
+        predictor_id=PredictorIdType.LINEAR,
+        entropy_id=EntropyBackendIdType.GOLOMB_RICE,
+        context_model_id=ContextModelIdType.SHARED_CAUSAL,
         models_root=Path("models"),
         model_id=ml_header.model_id,
         model_version=ml_header.model_version,
         model_hash=ml_header.model_hash,
     )
+    assert ml_selection.predictor_id is PredictorIdType.LINEAR
     assert ml_selection.model_id == "linear"
 
     codec = session.prepare("loco_i", "golomb_rice")
@@ -407,7 +498,11 @@ def test_composition_selection_and_builder_seams_reject_invalid_components_fails
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(TypeError, match=re.escape("model must be a string, pathlib.Path or None")):
-        SelectionKey("loco_i", "golomb_rice", model=cast(Any, 3))
+        SelectionKey(
+            PredictorIdType.LOCO_I,
+            EntropyBackendIdType.GOLOMB_RICE,
+            model=cast(Any, 3),
+        )
 
     with pytest.raises(ValueError, match="not wired"):
         composition_module._build_context_model("unknown")  # noqa: SLF001

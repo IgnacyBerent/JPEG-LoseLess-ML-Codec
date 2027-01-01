@@ -10,12 +10,20 @@ never in per-pixel or bitstream hot paths.
 import base64
 import binascii
 from collections.abc import Mapping
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 _SAFE_VERSION_BODY: Final = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 _SHA256_HEX_BODY: Final = r"[0-9a-f]{64}"
@@ -66,6 +74,27 @@ BACKEND_REQUIRED_MAPPER: Final[Mapping[EntropyBackendIdType, MapperIdType]] = Ma
 )
 
 
+def _require_wire_enum_input(value: object) -> object:
+    """Reject non-string, non-enum inputs before Pydantic's lax enum coercion."""
+    if isinstance(value, (str, Enum)):
+        return value
+    raise ValueError(f"Wire enum ID must be a string or enum member; got {type(value).__name__}.")
+
+
+type PredictorIdField = Annotated[
+    PredictorIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
+]
+type ContextModelIdField = Annotated[
+    ContextModelIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
+]
+type MapperIdField = Annotated[
+    MapperIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
+]
+type EntropyBackendIdField = Annotated[
+    EntropyBackendIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
+]
+
+
 class StrictContractModel(BaseModel):
     """Strict immutable schema base for untrusted JSON/request edges."""
 
@@ -88,30 +117,13 @@ class CoderMetadataSchema(StrictContractModel):
     """Validated version-1 entropy coder metadata JSON object."""
 
     schema_version: int = Field(ge=1, le=1)
-    context_model_id: ContextModelIdType
+    context_model_id: ContextModelIdField
     context_model_config: ContextModelConfigSchema
-    mapper_id: MapperIdType
-    backend_id: EntropyBackendIdType
+    mapper_id: MapperIdField
+    backend_id: EntropyBackendIdField
     bias_correction: bool
     bias_parameters: BiasParametersSchema
     backend_metadata: str
-
-    @field_validator("context_model_id", mode="before")
-    @classmethod
-    def _coerce_context_model_id(cls, value: object) -> object:
-        return _coerce_str_enum(
-            value, ContextModelIdType, "entropy coder metadata context_model_id"
-        )
-
-    @field_validator("mapper_id", mode="before")
-    @classmethod
-    def _coerce_mapper_id(cls, value: object) -> object:
-        return _coerce_str_enum(value, MapperIdType, "entropy coder metadata mapper_id")
-
-    @field_validator("backend_id", mode="before")
-    @classmethod
-    def _coerce_backend_id(cls, value: object) -> object:
-        return _coerce_str_enum(value, EntropyBackendIdType, "entropy coder metadata backend_id")
 
     @field_validator("backend_metadata")
     @classmethod
@@ -141,20 +153,10 @@ class GolombRiceMetadataSchema(StrictContractModel):
     """Validated Golomb-Rice backend metadata JSON object."""
 
     version: int = Field(ge=1, le=1)
-    backend_id: EntropyBackendIdType
-    mapper_id: MapperIdType
+    backend_id: EntropyBackendIdField
+    mapper_id: MapperIdField
     context_count: int = Field(ge=1)
     alphabet_size: int = Field(ge=1)
-
-    @field_validator("backend_id", mode="before")
-    @classmethod
-    def _coerce_backend_id(cls, value: object) -> object:
-        return _coerce_str_enum(value, EntropyBackendIdType, "Golomb-Rice metadata backend_id")
-
-    @field_validator("mapper_id", mode="before")
-    @classmethod
-    def _coerce_mapper_id(cls, value: object) -> object:
-        return _coerce_str_enum(value, MapperIdType, "Golomb-Rice metadata mapper_id")
 
     @model_validator(mode="after")
     def _validate_fixed_ids(self) -> Self:
@@ -175,9 +177,9 @@ class ContainerHeaderSchema(StrictContractModel):
     height: int = Field(ge=1)
     channels: int = Field(ge=3, le=3)
     bit_depth: int = Field(ge=1, le=16)
-    predictor: PredictorIdType
-    context_model: ContextModelIdType
-    entropy: EntropyBackendIdType
+    predictor: PredictorIdField
+    context_model: ContextModelIdField
+    entropy: EntropyBackendIdField
     model_id: str | None = Field(default=None, min_length=1)
     model_version: str | None = Field(default=None, pattern=SAFE_VERSION_PATTERN)
     model_hash: str | None = Field(default=None, pattern=SHA256_HEX_PATTERN)
@@ -185,21 +187,6 @@ class ContainerHeaderSchema(StrictContractModel):
     payload_length: int = Field(ge=0)
     crc32: int = Field(ge=0, le=0xFFFFFFFF)
     extra: dict[str, object] | None = None
-
-    @field_validator("predictor", mode="before")
-    @classmethod
-    def _coerce_predictor(cls, value: object) -> object:
-        return _coerce_str_enum(value, PredictorIdType, "container predictor")
-
-    @field_validator("context_model", mode="before")
-    @classmethod
-    def _coerce_context_model(cls, value: object) -> object:
-        return _coerce_str_enum(value, ContextModelIdType, "container context_model")
-
-    @field_validator("entropy", mode="before")
-    @classmethod
-    def _coerce_entropy(cls, value: object) -> object:
-        return _coerce_str_enum(value, EntropyBackendIdType, "container entropy")
 
     @field_validator("extra", mode="before")
     @classmethod
@@ -251,7 +238,7 @@ class ModelBundleMetadataSchema(StrictContractModel):
     """
 
     schema_version: Literal[1]
-    predictor: PredictorIdType
+    predictor: PredictorIdField
     version: str = Field(pattern=SAFE_VERSION_PATTERN)
     channels: dict[str, ModelBundleChannelSchema]
     bundle_hash: str = Field(pattern=SHA256_HEX_PATTERN)
@@ -273,11 +260,6 @@ class ModelBundleMetadataSchema(StrictContractModel):
             )
         return value
 
-    @field_validator("predictor", mode="before")
-    @classmethod
-    def _coerce_predictor(cls, value: object) -> object:
-        return _coerce_str_enum(value, PredictorIdType, "model metadata predictor")
-
     @model_validator(mode="after")
     def _validate_bundle_identity(self) -> Self:
         if self.predictor is PredictorIdType.LOCO_I:
@@ -292,19 +274,9 @@ class CompressRequest(StrictContractModel):
 
     input: Path
     output: Path
-    predictor: PredictorIdType
-    entropy: EntropyBackendIdType
+    predictor: PredictorIdField
+    entropy: EntropyBackendIdField
     model_path: Path | None = None
-
-    @field_validator("predictor", mode="before")
-    @classmethod
-    def _coerce_predictor(cls, value: object) -> object:
-        return _coerce_str_enum(value, PredictorIdType, "compress predictor")
-
-    @field_validator("entropy", mode="before")
-    @classmethod
-    def _coerce_entropy(cls, value: object) -> object:
-        return _coerce_str_enum(value, EntropyBackendIdType, "compress entropy")
 
 
 class DecompressRequest(StrictContractModel):
@@ -332,22 +304,6 @@ def format_validation_error(error: ValidationError) -> str:
             message = message.replace(anchored, display)
         parts.append(f"{location}: {message}")
     return "; ".join(parts)
-
-
-def _coerce_str_enum[EnumT: StrEnum](
-    value: object,
-    enum_type: type[EnumT],
-    label: str,
-) -> object:
-    if isinstance(value, enum_type):
-        return value
-    if not isinstance(value, str) or not value:
-        raise ValueError(f"Invalid {label}: expected a non-empty string; got {value!r}.")
-    try:
-        return enum_type(value)
-    except ValueError:
-        known = ", ".join(member.value for member in enum_type)
-        raise ValueError(f"Unknown {label} ID {value!r}; known IDs: {known}.") from None
 
 
 def _validate_extra_json(value: object) -> dict[str, object] | None:
