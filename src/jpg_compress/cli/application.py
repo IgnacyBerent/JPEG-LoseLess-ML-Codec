@@ -26,22 +26,18 @@ def compress_file(request: CompressRequest) -> None:
             validation fails.
         RuntimeError: If an external PNG conversion command fails.
     """
-    input_path = request.input
-    output_path = request.output
-    predictor = request.predictor
-    entropy = request.entropy
     model = str(request.model_path) if request.model_path is not None else None
 
     session = CompositionSession()
     # Validate/prepare the selection before touching the input image so
     # unsupported model arguments fail before any file I/O or codec work.
-    session.prepare(predictor, entropy, model=model)
-    image = read_image(input_path)
+    session.prepare(request.predictor, request.entropy, model=model)
+    image = read_image(request.input)
     encode_image(
         image,
-        output_path,
-        predictor_id=predictor,
-        entropy_id=entropy,
+        request.output,
+        predictor_id=request.predictor,
+        entropy_id=request.entropy,
         model=model,
         session=session,
     )
@@ -59,8 +55,6 @@ def decompress_file(request: DecompressRequest) -> None:
             extension or decoded sample bounds are invalid.
         RuntimeError: If an external PNG conversion fails or is not lossless.
     """
-    input_path = request.input
-    output_path = request.output
     session = CompositionSession()
-    image = decode_image(input_path, session=session)
-    write_image(output_path, image)
+    image = decode_image(request.input, session=session)
+    write_image(request.output, image)
