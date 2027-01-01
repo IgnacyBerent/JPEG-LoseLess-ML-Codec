@@ -39,35 +39,38 @@ def main(argv: list[str] | None = None) -> None:
 
     if args.command == "compress":
         try:
-            request = CompressRequest(
-                input=args.input,
-                output=args.output,
-                predictor=args.predictor,
-                entropy=args.entropy,
-                model_path=args.model,
+            compress_file(
+                CompressRequest(
+                    input=args.input,
+                    output=args.output,
+                    predictor=args.predictor,
+                    entropy=args.entropy,
+                    model_path=args.model,
+                )
             )
         except ValidationError as exc:
             parser.error(f"Invalid compress request: {format_validation_error(exc)}")
-        compress_file(request)
     elif args.command == "decompress":
         try:
-            decompress_request = DecompressRequest(
-                input=args.input,
-                output=args.output,
+            decompress_file(
+                DecompressRequest(
+                    input=args.input,
+                    output=args.output,
+                )
             )
         except ValidationError as exc:
             parser.error(f"Invalid decompress request: {format_validation_error(exc)}")
-        decompress_file(decompress_request)
     elif args.command == "benchmark":
         try:
-            benchmark_request = BenchmarkRequest(
-                folder=args.folder,
-                out=args.out,
-                limit=args.limit,
+            run_benchmark(
+                BenchmarkRequest(
+                    folder=args.folder,
+                    out=args.out,
+                    limit=args.limit,
+                )
             )
         except ValidationError as exc:
             parser.error(f"Invalid benchmark request: {format_validation_error(exc)}")
-        run_benchmark(benchmark_request)
 
 
 def build_parser() -> argparse.ArgumentParser:

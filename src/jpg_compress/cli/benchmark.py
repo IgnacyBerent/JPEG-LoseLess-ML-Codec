@@ -48,24 +48,21 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
     Returns:
         DataFrame containing all benchmark rows.
     """
-    folder = request.folder
-    out = request.out
-    limit = request.limit
     check_dependencies()
 
-    png_files = sorted(folder.glob("*.png"))
+    png_files = sorted(request.folder.glob("*.png"))
     if not png_files:
-        print(f"Nie znaleziono plików .png w {folder}", file=sys.stderr)
+        print(f"Nie znaleziono plików .png w {request.folder}", file=sys.stderr)
         sys.exit(1)
 
-    if limit is not None:
-        if limit > len(png_files):
+    if request.limit is not None:
+        if request.limit > len(png_files):
             print(
-                f"Limit {limit} exceeds the number of PNG files ({len(png_files)}) in {folder}.",
+                f"Limit {request.limit} exceeds the number of PNG files ({len(png_files)}) in {request.folder}.",
                 file=sys.stderr,
             )
             sys.exit(1)
-        png_files = png_files[:limit]
+        png_files = png_files[: request.limit]
 
     session = CompositionSession()
     prepared_own_codecs = prepare_own_codecs(session)
@@ -89,8 +86,8 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
     print(" " * 60, end="\r")
 
     df = pd.DataFrame(all_rows)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(out, index=False)
+    request.out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(request.out, index=False)
 
     summary = (
         df.groupby("codec", sort=False)[
@@ -102,7 +99,7 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
 
     print("\n=== ŚREDNIE WYNIKI BENCHMARKU ===")
     print(summary.to_string())
-    print(f"\nPełne wyniki zapisano do: {out}")
+    print(f"\nPełne wyniki zapisano do: {request.out}")
     return df
 
 

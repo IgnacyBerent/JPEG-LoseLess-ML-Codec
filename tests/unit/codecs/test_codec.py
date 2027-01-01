@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 import numpy as np
+import numpy.testing
 import pytest
 from pytest_mock import MockerFixture
 
