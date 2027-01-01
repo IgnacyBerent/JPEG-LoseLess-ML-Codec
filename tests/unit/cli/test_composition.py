@@ -454,3 +454,79 @@ def test_composition_selection_and_builder_seams_reject_invalid_components_fails
     monkeypatch.setattr(facade_module, "EntropyCoderFacade", lambda *_args, **_kwargs: object())
     with pytest.raises(TypeError, match="does not implement the EntropyCoder protocol"):
         composition_module._build_entropy("golomb_rice", cast(Any, object()))  # noqa: SLF001
+
+
+def test_composition_builders_reject_public_only_untrusted_collaborators_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _PublicOnlyPredictor:
+        predictor_id = "loco_i"
+
+        def predict(
+            self,
+            buffer: np.ndarray,
+            cursor: tuple[int, int, int],
+            *,
+            bit_depth: int = 8,
+        ) -> int:
+            _ = buffer, cursor, bit_depth
+            return 0
+
+        def predict_channel(
+            self,
+            buffer: np.ndarray,
+            channel: int,
+            *,
+            bit_depth: int = 8,
+        ) -> np.ndarray:
+            _ = buffer, channel, bit_depth
+            return np.zeros((1, 1), dtype=np.int64)
+
+    monkeypatch.setattr(
+        composition_module,
+        "get_predictor_factory",
+        lambda _predictor_id: lambda **_: _PublicOnlyPredictor(),
+    )
+    with pytest.raises(TypeError, match="trusted Predictor protocol"):
+        composition_module._build_predictor("loco_i", None)  # noqa: SLF001
+
+    class _PublicOnlyEntropyCoder:
+        def begin_encoder(self) -> None:
+            return None
+
+        def encode_residual(
+            self,
+            residual: int,
+            reconstructed_image: np.ndarray,
+            channel: int,
+            row: int,
+            col: int,
+        ) -> None:
+            _ = residual, reconstructed_image, channel, row, col
+
+        def finish(self) -> bytes:
+            return b""
+
+        def export_coder_metadata(self) -> bytes:
+            return b""
+
+        def start_decoder(self, payload: bytes, coder_metadata: bytes) -> None:
+            _ = payload, coder_metadata
+
+        def decode_residual(
+            self,
+            reconstructed_image: np.ndarray,
+            channel: int,
+            row: int,
+            col: int,
+        ) -> int:
+            _ = reconstructed_image, channel, row, col
+            return 0
+
+    monkeypatch.setattr(
+        facade_module,
+        "EntropyCoderFacade",
+        lambda *_args, **_kwargs: _PublicOnlyEntropyCoder(),
+    )
+    with pytest.raises(TypeError, match="trusted EntropyCoder protocol"):
+        composition_module._build_entropy("golomb_rice", cast(Any, object()))  # noqa: SLF001

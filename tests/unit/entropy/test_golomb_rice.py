@@ -429,20 +429,20 @@ def test_decode_rejects_outside_alphabet_truncated_and_overrun_payloads_fails() 
 def test_trusted_backend_symbol_entry_points_reject_inactive_and_out_of_range_fails() -> None:
     backend = GolombRiceBackend()
     with pytest.raises(RuntimeError, match="encoder is not active"):
-        backend._encode_symbol_trusted(0, 0)  # noqa: SLF001 - trusted entry contract
+        backend.encode_symbol_trusted(0, 0)
     backend.start_encoder(1, 4)
     with pytest.raises(ValueError, match=r"Context ID must be in \[0, 0\]"):
-        backend._encode_symbol_trusted(0, 1)  # noqa: SLF001
+        backend.encode_symbol_trusted(0, 1)
     with pytest.raises(ValueError, match=r"Symbol must be in \[0, 3\]"):
-        backend._encode_symbol_trusted(4, 0)  # noqa: SLF001
+        backend.encode_symbol_trusted(4, 0)
 
     with pytest.raises(RuntimeError, match="decoder is not active"):
-        backend._decode_symbol_trusted(0)  # noqa: SLF001
+        backend.decode_symbol_trusted(0)
     metadata, payload = _encode_symbols([], context_count=1, alphabet_size=4)
     decoder = GolombRiceBackend()
     decoder.start_decoder(metadata, payload)
     with pytest.raises(ValueError, match=r"Context ID must be in \[0, 0\]"):
-        decoder._decode_symbol_trusted(1)  # noqa: SLF001
+        decoder.decode_symbol_trusted(1)
 
 
 def test_internal_bit_primitives_pack_and_read_msb_first_bits_passes() -> None:

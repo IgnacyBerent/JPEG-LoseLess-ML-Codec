@@ -1,22 +1,22 @@
 """Dependency-injected codec loop over causal G -> R -> B raster traversal.
 
 Owns traversal, the reconstructed buffer, residual computation and pixel
-reconstruction; receives ``Predictor`` and ``EntropyCoder`` through its
-constructor, constructs no concrete collaborators, performs no I/O and owns no
-container logic. One prepared codec is reused sequentially across streams;
-concurrent or reentrant use is rejected (C-ADR-0001, C-ADR-0002, C-ADR-0003,
-C-ADR-0004, C-ADR-0006, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001,
-P-ADR-0005).
+reconstruction; receives explicit ``TrustedPredictor`` and
+``TrustedEntropyCoder`` hot-path contracts through its constructor, constructs
+no concrete collaborators, performs no I/O and owns no container logic. Public
+protocol collaborators are adapted explicitly before construction. One prepared
+codec is reused sequentially across streams; concurrent or reentrant use is
+rejected (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004, C-ADR-0006,
+C-ADR-0007, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
 """
 
-from collections.abc import Callable
 from threading import Lock
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 import numpy as np
 
-from jpg_compress.entropy.base import EntropyCoder
-from jpg_compress.predictors.base import Predictor
+from jpg_compress.entropy.base import TrustedEntropyCoder
+from jpg_compress.predictors.base import TrustedPredictor
 from jpg_compress.utils.fixedpoint import residual as compute_residual
 from jpg_compress.utils.pixels import (
     DEFAULT_BIT_DEPTH,
@@ -42,32 +42,34 @@ class Codec:
 
     def __init__(
         self,
-        predictor: Predictor,
-        entropy: EntropyCoder,
+        predictor: TrustedPredictor,
+        entropy: TrustedEntropyCoder,
         *,
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> None:
-        """Bind injected collaborators and validate the supported bit depth.
+        """Bind explicit trusted collaborators and validate the supported bit depth.
 
         Raises:
+            TypeError: If a collaborator does not implement its trusted protocol.
             ValueError: If ``bit_depth`` is unsupported.
         """
+        self._bit_depth = validate_bit_depth(bit_depth)
+        if not isinstance(predictor, TrustedPredictor):
+            raise TypeError(
+                "predictor must implement the TrustedPredictor protocol; "
+                "adapt public predictors explicitly before constructing Codec."
+            )
+        if not isinstance(entropy, TrustedEntropyCoder):
+            raise TypeError(
+                "entropy must implement the TrustedEntropyCoder protocol; "
+                "adapt public entropy coders explicitly before constructing Codec."
+            )
         self._predictor = predictor
         self._entropy = entropy
-        self._bit_depth = validate_bit_depth(bit_depth)
         self._stream_lock = Lock()
-        self._predict: Callable[..., int] = cast(
-            Callable[..., int],
-            getattr(predictor, "predict_trusted", predictor.predict),
-        )
-        self._encode_residual: Callable[[int, np.ndarray, int, int, int], None] = cast(
-            Callable[[int, np.ndarray, int, int, int], None],
-            getattr(entropy, "_encode_residual_trusted", entropy.encode_residual),
-        )
-        self._decode_residual: Callable[[np.ndarray, int, int, int], int] = cast(
-            Callable[[np.ndarray, int, int, int], int],
-            getattr(entropy, "_decode_residual_trusted", entropy.decode_residual),
-        )
+        self._predict = predictor.predict_trusted
+        self._encode_residual = entropy.encode_residual_trusted
+        self._decode_residual = entropy.decode_residual_trusted
 
     @property
     def bit_depth(self) -> int:

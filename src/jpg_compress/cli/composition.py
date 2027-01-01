@@ -3,7 +3,7 @@
 Resolves stable IDs once into a cached ``Codec`` per immutable
 :class:`SelectionKey`, owned by one CLI command or benchmark run and reused
 sequentially across streams (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004,
-C-ADR-0006, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
+C-ADR-0006, C-ADR-0007, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
 Container validation stays in the format layer; image validation stays at the
 codec boundary.
 """
@@ -15,12 +15,12 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 
 from jpg_compress.codecs.codec import Codec, EncodedPayload
-from jpg_compress.entropy.base import EntropyCoder
+from jpg_compress.entropy.base import EntropyCoder, TrustedEntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
-from jpg_compress.predictors.base import Predictor
+from jpg_compress.predictors.base import Predictor, TrustedPredictor
 from jpg_compress.predictors.registry import (
     LOCO_I_ID,
     get_predictor_descriptor,
@@ -384,7 +384,7 @@ def _load_model_bundle(_selection: SelectionKey) -> object | None:
     return None
 
 
-def _build_predictor(predictor_id: str, bundle: object | None) -> Predictor:
+def _build_predictor(predictor_id: str, bundle: object | None) -> TrustedPredictor:
     predictor = get_predictor_factory(predictor_id)(bundle=bundle)
     if not isinstance(predictor, Predictor):
         raise TypeError(
@@ -394,6 +394,11 @@ def _build_predictor(predictor_id: str, bundle: object | None) -> Predictor:
         raise ValueError(
             f"Resolved predictor ID {predictor.predictor_id!r} does not match "
             f"requested predictor ID {predictor_id!r}."
+        )
+    if not isinstance(predictor, TrustedPredictor):
+        raise TypeError(
+            f"Resolved predictor for {predictor_id!r} does not implement the "
+            "trusted Predictor protocol."
         )
     return predictor
 
@@ -409,7 +414,7 @@ def _build_context_model(context_model_id: str) -> ContextModel:
     return ContextModel(bias_correction=False)
 
 
-def _build_entropy(entropy_id: str, context_model: ContextModel) -> EntropyCoder:
+def _build_entropy(entropy_id: str, context_model: ContextModel) -> TrustedEntropyCoder:
     if entropy_id not in WIRED_ENTROPY_IDS:
         wired = ", ".join(WIRED_ENTROPY_IDS)
         raise ValueError(f"Entropy coder {entropy_id!r} is not wired; wired entropy IDs: {wired}.")
@@ -427,5 +432,10 @@ def _build_entropy(entropy_id: str, context_model: ContextModel) -> EntropyCoder
         raise TypeError(
             f"Resolved entropy coder for {entropy_id!r} does not implement the "
             "EntropyCoder protocol."
+        )
+    if not isinstance(entropy, TrustedEntropyCoder):
+        raise TypeError(
+            f"Resolved entropy coder for {entropy_id!r} does not implement the "
+            "trusted EntropyCoder protocol."
         )
     return entropy
