@@ -51,67 +51,6 @@ class PredictorDescriptor:
     factory_path: str
 
 
-_DESCRIPTOR_SEQUENCE: Final[tuple[PredictorDescriptor, ...]] = (
-    PredictorDescriptor(
-        predictor_id=LOCO_I_ID,
-        method="LOCO-I/MED",
-        requires_model_bundle=False,
-        model_method=None,
-        requires_per_channel_bundle=False,
-        factory_path="jpg_compress.predictors.loco_i:create_loco_i_predictor",
-    ),
-    PredictorDescriptor(
-        predictor_id=LINEAR_ID,
-        method="linear/ridge regression",
-        requires_model_bundle=True,
-        model_method=LINEAR_ID,
-        requires_per_channel_bundle=True,
-        factory_path="jpg_compress.predictors.linear:create_linear_predictor",
-    ),
-    PredictorDescriptor(
-        predictor_id=GBDT_ID,
-        method="gradient-boosted tree ensemble",
-        requires_model_bundle=True,
-        model_method=GBDT_ID,
-        requires_per_channel_bundle=True,
-        factory_path="jpg_compress.predictors.gbdt:create_gbdt_predictor",
-    ),
-    PredictorDescriptor(
-        predictor_id=MASKED_CNN_ID,
-        method="masked CNN",
-        requires_model_bundle=True,
-        model_method=MASKED_CNN_ID,
-        requires_per_channel_bundle=True,
-        factory_path="jpg_compress.predictors.masked_cnn:create_masked_cnn_predictor",
-    ),
-)
-
-PREDICTOR_DESCRIPTORS: Final[Mapping[str, PredictorDescriptor]] = MappingProxyType(
-    {descriptor.predictor_id: descriptor for descriptor in _DESCRIPTOR_SEQUENCE}
-)
-
-
-def known_predictor_ids() -> tuple[str, ...]:
-    """Return every stable predictor ID in deterministic order."""
-    return PREDICTOR_IDS
-
-
-def get_predictor_descriptor(predictor_id: str) -> PredictorDescriptor:
-    """Return the immutable descriptor for a stable predictor ID.
-
-    Raises:
-        ValueError: If ``predictor_id`` is unknown; the message lists all known
-            predictor IDs.
-    """
-    try:
-        return PREDICTOR_DESCRIPTORS[predictor_id]
-    except KeyError:
-        known = ", ".join(known_predictor_ids())
-        raise ValueError(
-            f"Unknown predictor ID {predictor_id!r}; known predictor IDs: {known}."
-        ) from None
-
-
 def get_predictor_factory(predictor_id: str) -> PredictorFactory:
     """Return a lazy composition-root factory for a stable predictor ID.
 
@@ -148,3 +87,65 @@ def get_predictor_factory(predictor_id: str) -> PredictorFactory:
         return resolved_factory(bundle=bundle)
 
     return _lazy_factory
+
+
+def get_predictor_descriptor(predictor_id: str) -> PredictorDescriptor:
+    """Return the immutable descriptor for a stable predictor ID.
+
+    Raises:
+        ValueError: If ``predictor_id`` is unknown; the message lists all known
+            predictor IDs.
+    """
+    try:
+        return PREDICTOR_DESCRIPTORS[predictor_id]
+    except KeyError:
+        known = ", ".join(known_predictor_ids())
+        raise ValueError(
+            f"Unknown predictor ID {predictor_id!r}; known predictor IDs: {known}."
+        ) from None
+
+
+def known_predictor_ids() -> tuple[str, ...]:
+    """Return every stable predictor ID in deterministic order."""
+    return PREDICTOR_IDS
+
+
+_DESCRIPTOR_SEQUENCE: Final[tuple[PredictorDescriptor, ...]] = (
+    PredictorDescriptor(
+        predictor_id=LOCO_I_ID,
+        method="LOCO-I/MED",
+        requires_model_bundle=False,
+        model_method=None,
+        requires_per_channel_bundle=False,
+        factory_path="jpg_compress.predictors.loco_i:create_loco_i_predictor",
+    ),
+    PredictorDescriptor(
+        predictor_id=LINEAR_ID,
+        method="linear/ridge regression",
+        requires_model_bundle=True,
+        model_method=LINEAR_ID,
+        requires_per_channel_bundle=True,
+        factory_path="jpg_compress.predictors.linear:create_linear_predictor",
+    ),
+    PredictorDescriptor(
+        predictor_id=GBDT_ID,
+        method="gradient-boosted tree ensemble",
+        requires_model_bundle=True,
+        model_method=GBDT_ID,
+        requires_per_channel_bundle=True,
+        factory_path="jpg_compress.predictors.gbdt:create_gbdt_predictor",
+    ),
+    PredictorDescriptor(
+        predictor_id=MASKED_CNN_ID,
+        method="masked CNN",
+        requires_model_bundle=True,
+        model_method=MASKED_CNN_ID,
+        requires_per_channel_bundle=True,
+        factory_path="jpg_compress.predictors.masked_cnn:create_masked_cnn_predictor",
+    ),
+)
+
+
+PREDICTOR_DESCRIPTORS: Final[Mapping[str, PredictorDescriptor]] = MappingProxyType(
+    {descriptor.predictor_id: descriptor for descriptor in _DESCRIPTOR_SEQUENCE}
+)

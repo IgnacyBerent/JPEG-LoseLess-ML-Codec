@@ -118,22 +118,6 @@ class ContextModel:
         """Compute context IDs for one channel plane (matches :meth:`context_at`)."""
         return compute_context_plane(buffer, channel, bit_depth=bit_depth)
 
-    def bias_estimate(self, context: int) -> int:
-        """Return the running residual mean estimate, or 0 while count is zero."""
-        context_value = _validate_context(context)
-        count = self._bias_counts[context_value]
-        if count == 0:
-            return 0
-        return round_div(self._bias_sums[context_value], count)
-
-    def bias_sum(self, context: int) -> int:
-        """Return the accumulated raw residual sum for ``context``."""
-        return self._bias_sums[_validate_context(context)]
-
-    def bias_count(self, context: int) -> int:
-        """Return the accumulated residual count for ``context``."""
-        return self._bias_counts[_validate_context(context)]
-
     def apply_bias(self, raw_residual: int, context: int) -> int:
         """Apply encoder-side bias correction; unchanged when disabled.
 
@@ -182,14 +166,30 @@ class ContextModel:
             self._bias_sums[context_value] = round_div(self._bias_sums[context_value], 2)
             self._bias_counts[context_value] = max(1, self._bias_counts[context_value] // 2)
 
+    def reset(self) -> None:
+        """Alias for :meth:`reset_bias`."""
+        self.reset_bias()
+
+    def bias_estimate(self, context: int) -> int:
+        """Return the running residual mean estimate, or 0 while count is zero."""
+        context_value = _validate_context(context)
+        count = self._bias_counts[context_value]
+        if count == 0:
+            return 0
+        return round_div(self._bias_sums[context_value], count)
+
+    def bias_sum(self, context: int) -> int:
+        """Return the accumulated raw residual sum for ``context``."""
+        return self._bias_sums[_validate_context(context)]
+
+    def bias_count(self, context: int) -> int:
+        """Return the accumulated residual count for ``context``."""
+        return self._bias_counts[_validate_context(context)]
+
     def reset_bias(self) -> None:
         """Clear all per-context bias statistics for a fresh image."""
         self._bias_sums = [0] * CONTEXT_COUNT
         self._bias_counts = [0] * CONTEXT_COUNT
-
-    def reset(self) -> None:
-        """Alias for :meth:`reset_bias`."""
-        self.reset_bias()
 
 
 def compute_context(
@@ -271,14 +271,14 @@ def _quantize_gradient_plane(values: np.ndarray) -> np.ndarray:
     return np.asarray(quantized, dtype=np.int64)
 
 
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)
-
-
 def _validate_context(context: object) -> int:
     value = _require_integer(context, "context")
     if not 0 <= value < CONTEXT_COUNT:
         raise ValueError(f"Context ID must be in [0, {CONTEXT_COUNT - 1}]; got {value}.")
     return value
+
+
+def _require_integer(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
+    return int(value)

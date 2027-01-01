@@ -221,25 +221,6 @@ class GolombRiceBackend:
         return value
 
 
-def derive_k(a: int, n: int) -> int:
-    """Derive the clamped Golomb-Rice parameter ``k`` from ``A`` and ``N``.
-
-    Raises:
-        TypeError: If ``a`` or ``n`` is not an integer or is a boolean.
-        ValueError: If ``a`` or ``n`` is not positive.
-    """
-    a_value = _require_positive_integer(a, "a")
-    n_value = _require_positive_integer(n, "n")
-    return _derive_k_unchecked(a_value, n_value)
-
-
-def _derive_k_unchecked(a: int, n: int) -> int:
-    k = 0
-    while k < MAX_K and (n << k) < a:
-        k += 1
-    return k
-
-
 class _BitWriter:
     """MSB-first bit packer with deterministic zero padding."""
 
@@ -348,6 +329,25 @@ class _BitReader:
         return (quotient << k) | remainder
 
 
+def derive_k(a: int, n: int) -> int:
+    """Derive the clamped Golomb-Rice parameter ``k`` from ``A`` and ``N``.
+
+    Raises:
+        TypeError: If ``a`` or ``n`` is not an integer or is a boolean.
+        ValueError: If ``a`` or ``n`` is not positive.
+    """
+    a_value = _require_positive_integer(a, "a")
+    n_value = _require_positive_integer(n, "n")
+    return _derive_k_unchecked(a_value, n_value)
+
+
+def _derive_k_unchecked(a: int, n: int) -> int:
+    k = 0
+    while k < MAX_K and (n << k) < a:
+        k += 1
+    return k
+
+
 def _serialize_metadata(context_count: int, alphabet_size: int) -> bytes:
     metadata = {
         "version": METADATA_VERSION,
@@ -377,14 +377,14 @@ def _parse_metadata(coder_metadata: bytes) -> tuple[int, int]:
     return schema.context_count, schema.alphabet_size
 
 
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)
-
-
 def _require_positive_integer(value: object, name: str) -> int:
     integer = _require_integer(value, name)
     if integer < 1:
         raise ValueError(f"{name} must be positive; got {integer}.")
     return integer
+
+
+def _require_integer(value: object, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
+    return int(value)

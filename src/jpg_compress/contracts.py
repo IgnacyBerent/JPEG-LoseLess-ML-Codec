@@ -29,10 +29,6 @@ _SAFE_VERSION_BODY: Final = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 _SHA256_HEX_BODY: Final = r"[0-9a-f]{64}"
 SAFE_VERSION_PATTERN: Final = rf"^(?:{_SAFE_VERSION_BODY})$"
 SHA256_HEX_PATTERN: Final = rf"^(?:{_SHA256_HEX_BODY})$"
-_PATTERN_DISPLAY_NAMES: Final = {
-    SAFE_VERSION_PATTERN: _SAFE_VERSION_BODY,
-    SHA256_HEX_PATTERN: _SHA256_HEX_BODY,
-}
 
 
 class PredictorIdType(StrEnum):
@@ -63,15 +59,6 @@ class EntropyBackendIdType(StrEnum):
     GOLOMB_RICE = "golomb_rice"
     RANGE = "range"
     RANS = "rans"
-
-
-BACKEND_REQUIRED_MAPPER: Final[Mapping[EntropyBackendIdType, MapperIdType]] = MappingProxyType(
-    {
-        EntropyBackendIdType.GOLOMB_RICE: MapperIdType.ZIGZAG,
-        EntropyBackendIdType.RANGE: MapperIdType.HYBRID_TOKEN,
-        EntropyBackendIdType.RANS: MapperIdType.HYBRID_TOKEN,
-    }
-)
 
 
 def _require_wire_enum_input(value: object) -> object:
@@ -345,3 +332,18 @@ def _validate_json_value(value: object, path: str) -> None:
             _validate_json_value(item, f"{path}.{key}")
         return
     raise ValueError(f"Container header {path} has unsupported JSON type {type(value).__name__}.")
+
+
+BACKEND_REQUIRED_MAPPER: Final[Mapping[EntropyBackendIdType, MapperIdType]] = MappingProxyType(
+    {
+        EntropyBackendIdType.GOLOMB_RICE: MapperIdType.ZIGZAG,
+        EntropyBackendIdType.RANGE: MapperIdType.HYBRID_TOKEN,
+        EntropyBackendIdType.RANS: MapperIdType.HYBRID_TOKEN,
+    }
+)
+
+
+_PATTERN_DISPLAY_NAMES: Final = {
+    SAFE_VERSION_PATTERN: _SAFE_VERSION_BODY,
+    SHA256_HEX_PATTERN: _SHA256_HEX_BODY,
+}

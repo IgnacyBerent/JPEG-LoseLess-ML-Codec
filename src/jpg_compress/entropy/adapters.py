@@ -41,12 +41,6 @@ class PublicResidualMapperAdapter:
         """Map a residual through the wrapped public implementation."""
         return self._mapper.encode(residual)
 
-    def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
-        """Inverse-map through the wrapped public implementation."""
-        if self._mapper.mapper_id == HYBRID_TOKEN_MAPPER_ID:
-            return cast(_HybridTokenPublicMapper, self._mapper).decode(symbol, sign, mantissa)
-        return self._mapper.decode(symbol)
-
     def encode_trusted(self, residual: int) -> object:
         """Delegate the trusted map path to the wrapped public encoding."""
         return self._mapper.encode(residual)
@@ -60,6 +54,12 @@ class PublicResidualMapperAdapter:
     ) -> int:
         """Delegate the trusted inverse-map path to the public implementation."""
         return self.decode(symbol, sign, mantissa)
+
+    def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
+        """Inverse-map through the wrapped public implementation."""
+        if self._mapper.mapper_id == HYBRID_TOKEN_MAPPER_ID:
+            return cast(_HybridTokenPublicMapper, self._mapper).decode(symbol, sign, mantissa)
+        return self._mapper.decode(symbol)
 
 
 class PublicEntropyBackendAdapter:

@@ -28,8 +28,6 @@ from jpg_compress.utils.process import check_dependencies
 
 type CodecRegistryEntry = CodecFn | OwnCodecSpec
 
-CODECS: dict[str, CodecRegistryEntry] = {**BENCHMARK_CODECS, **OWN_CODECS}
-
 
 @dataclass(frozen=True, slots=True)
 class PreparedOwnCodec:
@@ -38,87 +36,6 @@ class PreparedOwnCodec:
     name: str
     selection: SelectionKey
     codec: Codec
-
-
-def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
-    """Resolve and prepare all custom codec configurations in registry order."""
-    prepared: list[PreparedOwnCodec] = []
-    for name, spec in OWN_CODECS.items():
-        selection = SelectionKey(
-            predictor_id=spec.predictor_id,
-            entropy_id=spec.entropy_id,
-            context_model_id=spec.context_model_id,
-            model=spec.model,
-            models_root=spec.models_root,
-        )
-        codec = session.prepare(
-            spec.predictor_id,
-            spec.entropy_id,
-            spec.context_model_id,
-            model=spec.model,
-            models_root=spec.models_root,
-        )
-        prepared.append(PreparedOwnCodec(name=name, selection=selection, codec=codec))
-    return tuple(prepared)
-
-
-def benchmark_image(
-    png_path: Path,
-    tmp_dir: Path,
-    *,
-    prepared_own_codecs: tuple[PreparedOwnCodec, ...] | None = None,
-) -> list[dict[str, object]]:
-    """Benchmark every codec on one PNG image and return one row per codec.
-
-    When ``prepared_own_codecs`` is omitted, a one-shot session prepares custom
-    codecs for this call.
-    """
-    own_codecs = (
-        prepared_own_codecs
-        if prepared_own_codecs is not None
-        else prepare_own_codecs(CompositionSession())
-    )
-    width, height = get_png_dimensions(png_path)
-
-    ppm_path = tmp_dir / "input.ppm"
-    png_to_ppm(png_path, ppm_path)
-    canonical_image = read_ppm(ppm_path) if own_codecs else None
-
-    rows: list[dict[str, object]] = []
-    for codec_name, encode_fn in BENCHMARK_CODECS.items():
-        out_path, dt = encode_fn(png_path, ppm_path, tmp_dir)
-        rows.append(
-            _benchmark_row(
-                png_path.name,
-                width=width,
-                height=height,
-                codec_name=codec_name,
-                size_bytes=out_path.stat().st_size,
-                elapsed=dt,
-            )
-        )
-
-    if canonical_image is not None:
-        for prepared in own_codecs:
-            out_path = tmp_dir / "out.mjc"
-            dt = encode_custom(
-                canonical_image,
-                out_path,
-                codec=prepared.codec,
-                write_encoded=_output_writer(prepared.selection),
-            )
-            rows.append(
-                _benchmark_row(
-                    png_path.name,
-                    width=width,
-                    height=height,
-                    codec_name=prepared.name,
-                    size_bytes=out_path.stat().st_size,
-                    elapsed=dt,
-                )
-            )
-
-    return rows
 
 
 def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
@@ -189,6 +106,87 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
     return df
 
 
+def benchmark_image(
+    png_path: Path,
+    tmp_dir: Path,
+    *,
+    prepared_own_codecs: tuple[PreparedOwnCodec, ...] | None = None,
+) -> list[dict[str, object]]:
+    """Benchmark every codec on one PNG image and return one row per codec.
+
+    When ``prepared_own_codecs`` is omitted, a one-shot session prepares custom
+    codecs for this call.
+    """
+    own_codecs = (
+        prepared_own_codecs
+        if prepared_own_codecs is not None
+        else prepare_own_codecs(CompositionSession())
+    )
+    width, height = get_png_dimensions(png_path)
+
+    ppm_path = tmp_dir / "input.ppm"
+    png_to_ppm(png_path, ppm_path)
+    canonical_image = read_ppm(ppm_path) if own_codecs else None
+
+    rows: list[dict[str, object]] = []
+    for codec_name, encode_fn in BENCHMARK_CODECS.items():
+        out_path, dt = encode_fn(png_path, ppm_path, tmp_dir)
+        rows.append(
+            _benchmark_row(
+                png_path.name,
+                width=width,
+                height=height,
+                codec_name=codec_name,
+                size_bytes=out_path.stat().st_size,
+                elapsed=dt,
+            )
+        )
+
+    if canonical_image is not None:
+        for prepared in own_codecs:
+            out_path = tmp_dir / "out.mjc"
+            dt = encode_custom(
+                canonical_image,
+                out_path,
+                codec=prepared.codec,
+                write_encoded=_output_writer(prepared.selection),
+            )
+            rows.append(
+                _benchmark_row(
+                    png_path.name,
+                    width=width,
+                    height=height,
+                    codec_name=prepared.name,
+                    size_bytes=out_path.stat().st_size,
+                    elapsed=dt,
+                )
+            )
+
+    return rows
+
+
+def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
+    """Resolve and prepare all custom codec configurations in registry order."""
+    prepared: list[PreparedOwnCodec] = []
+    for name, spec in OWN_CODECS.items():
+        selection = SelectionKey(
+            predictor_id=spec.predictor_id,
+            entropy_id=spec.entropy_id,
+            context_model_id=spec.context_model_id,
+            model=spec.model,
+            models_root=spec.models_root,
+        )
+        codec = session.prepare(
+            spec.predictor_id,
+            spec.entropy_id,
+            spec.context_model_id,
+            model=spec.model,
+            models_root=spec.models_root,
+        )
+        prepared.append(PreparedOwnCodec(name=name, selection=selection, codec=codec))
+    return tuple(prepared)
+
+
 def _output_writer(
     selection: SelectionKey,
 ) -> Callable[[Path, np.ndarray, EncodedPayload], None]:
@@ -223,3 +221,6 @@ def _benchmark_row(
         "time_s": round(elapsed, 4),
         "mp_per_s": round((pixels / 1e6) / elapsed, 2) if elapsed > 0 else None,
     }
+
+
+CODECS: dict[str, CodecRegistryEntry] = {**BENCHMARK_CODECS, **OWN_CODECS}
