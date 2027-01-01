@@ -98,27 +98,10 @@ class EntropyCoderFacade:
         explicit value must match it.
 
         Raises:
-            TypeError: If an injected collaborator does not implement its
-                trusted protocol or ``bias_correction`` is neither boolean
-                nor ``None``.
+            TypeError: If ``bias_correction`` is neither boolean nor ``None``.
             ValueError: If component IDs are missing/unknown/incompatible or
                 the bias configuration contradicts the context model.
         """
-        if not isinstance(mapper, TrustedResidualMapper):
-            raise TypeError(
-                f"Injected mapper {type(mapper).__name__!r} does not implement the "
-                "TrustedResidualMapper protocol; adapt public collaborators explicitly."
-            )
-        if not isinstance(context_model, TrustedContextModel):
-            raise TypeError(
-                f"Injected context model {type(context_model).__name__!r} does not implement "
-                "the TrustedContextModel protocol; adapt public collaborators explicitly."
-            )
-        if not isinstance(backend, TrustedEntropyBackend):
-            raise TypeError(
-                f"Injected backend {type(backend).__name__!r} does not implement the "
-                "TrustedEntropyBackend protocol; adapt public collaborators explicitly."
-            )
         self._mapper = mapper
         self._context_model = context_model
         self._backend = backend
