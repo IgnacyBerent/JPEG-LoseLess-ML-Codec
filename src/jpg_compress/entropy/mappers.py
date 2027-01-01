@@ -1,9 +1,8 @@
 """Deterministic invertible residual mappers for entropy coding.
 
-Implements the residual representations defined by E-ADR-0004 for the selected
-entropy backends of E-ADR-0001 under the deterministic integer contract of
-C-ADR-0004. Mappers are pure and stateless: they perform no I/O, hold no
-statistical state and never read pixel buffers or contexts.
+Implements the representations and stable wire IDs of E-ADR-0004 for the
+backends of E-ADR-0001 under C-ADR-0004. Mappers are pure and stateless: no
+I/O, statistical state, pixel buffers or contexts.
 """
 
 from numbers import Integral
@@ -21,11 +20,9 @@ class HybridToken(NamedTuple):
     """Encoded hybrid-token components of one signed residual.
 
     Attributes:
-        token: Magnitude token ``0`` for zero, else ``bit_length(abs(r))``.
-        sign: Sign bit, ``0`` for positive and ``1`` for negative; always ``0``
-            when ``token == 0``.
-        mantissa: Low ``token - 1`` bits of ``abs(r)`` with the highest set bit
-            implicit; always ``0`` when ``token == 0``.
+        token: Magnitude token, ``0`` for zero else ``bit_length(abs(r))``.
+        sign: ``0`` for non-negative, ``1`` for negative; ``0`` when token is 0.
+        mantissa: Low ``token - 1`` bits of ``abs(r)``; ``0`` when token is 0.
     """
 
     token: int
@@ -39,25 +36,16 @@ class HybridToken(NamedTuple):
 
 
 class ZigzagMapper:
-    """Stateless zigzag residual mapper with stable ID ``zigzag``."""
+    """Stateless zigzag residual mapper with stable ID ``zigzag``.
+
+    Public methods reject non-integer or boolean inputs with ``TypeError``;
+    :meth:`decode` rejects negative symbols with ``ValueError``.
+    """
 
     mapper_id: Final = ZIGZAG_MAPPER_ID
 
     def encode(self, residual: int) -> int:
-        """Map a signed residual to a non-negative zigzag integer.
-
-        Uses ``M(e) = 2e`` for ``e >= 0`` and ``M(e) = -2e - 1`` for ``e < 0``,
-        giving the order ``0, -1, 1, -2, 2, ...``.
-
-        Args:
-            residual: Signed integer residual.
-
-        Returns:
-            The non-negative mapped integer.
-
-        Raises:
-            TypeError: If ``residual`` is not an integer or is a boolean.
-        """
+        """Map a signed residual to a non-negative zigzag integer."""
         value = _require_integer(residual, "residual")
         return _zigzag_encode(value)
 
@@ -65,18 +53,7 @@ class ZigzagMapper:
         return _zigzag_encode(residual)
 
     def decode(self, symbol: int) -> int:
-        """Recover the signed residual from a zigzag integer.
-
-        Args:
-            symbol: Non-negative mapped integer produced by :meth:`encode`.
-
-        Returns:
-            The original signed integer residual.
-
-        Raises:
-            TypeError: If ``symbol`` is not an integer or is a boolean.
-            ValueError: If ``symbol`` is negative.
-        """
+        """Recover the signed residual from a zigzag integer."""
         value = _require_integer(symbol, "symbol")
         return _checked_zigzag_decode(value)
 
@@ -87,8 +64,9 @@ class ZigzagMapper:
 class HybridTokenMapper:
     """Stateless hybrid token/sign/mantissa mapper with stable ID ``hybrid_token``.
 
-    Supports the 8-bit residual range ``[-255, 255]`` with magnitude tokens in
-    ``0..8`` and an alphabet size of ``9``.
+    Supports residuals in ``[-255, 255]`` (tokens ``0..8``, alphabet size 9)
+    per E-ADR-0004. Public methods reject non-integer or boolean values with
+    ``TypeError`` and out-of-range residuals or components with ``ValueError``.
     """
 
     mapper_id: Final = HYBRID_TOKEN_MAPPER_ID
@@ -96,63 +74,19 @@ class HybridTokenMapper:
     alphabet_size: Final = ALPHABET_SIZE
 
     def magnitude_token(self, residual: int) -> int:
-        """Return the magnitude token for a signed residual.
-
-        Args:
-            residual: Signed integer residual in ``[-255, 255]``.
-
-        Returns:
-            ``0`` when ``residual == 0``, otherwise ``bit_length(abs(residual))``.
-
-        Raises:
-            TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual`` is outside the supported 8-bit range.
-        """
+        """Return the magnitude token for a signed residual."""
         return self.encode(residual).token
 
     def sign_bit(self, residual: int) -> int:
-        """Return the sign bit for a signed residual.
-
-        Args:
-            residual: Signed integer residual in ``[-255, 255]``.
-
-        Returns:
-            ``0`` for zero or positive residuals and ``1`` for negative ones.
-
-        Raises:
-            TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual`` is outside the supported 8-bit range.
-        """
+        """Return the sign bit (``0`` non-negative, ``1`` negative)."""
         return self.encode(residual).sign
 
     def mantissa(self, residual: int) -> int:
-        """Return the raw mantissa bits for a signed residual.
-
-        Args:
-            residual: Signed integer residual in ``[-255, 255]``.
-
-        Returns:
-            The low ``token - 1`` bits of ``abs(residual)``, or ``0`` for zero.
-
-        Raises:
-            TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual`` is outside the supported 8-bit range.
-        """
+        """Return the raw mantissa bits for a signed residual."""
         return self.encode(residual).mantissa
 
     def encode(self, residual: int) -> HybridToken:
-        """Encode a signed residual into token, sign and mantissa components.
-
-        Args:
-            residual: Signed integer residual in ``[-255, 255]``.
-
-        Returns:
-            The :class:`HybridToken` components for ``residual``.
-
-        Raises:
-            TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual`` is outside the supported 8-bit range.
-        """
+        """Encode a signed residual into token, sign and mantissa components."""
         value = _require_integer(residual, "residual")
         if not MIN_RESIDUAL <= value <= MAX_RESIDUAL:
             raise ValueError(
@@ -171,20 +105,7 @@ class HybridTokenMapper:
     def decode(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
         """Restore a signed residual from token, sign and mantissa.
 
-        Args:
-            token: Magnitude token in ``0..8``.
-            sign: Sign bit (``0`` positive, ``1`` negative); must be ``0`` when
-                ``token == 0``.
-            mantissa: Raw low ``token - 1`` bits; must be ``0`` when
-                ``token == 0``.
-
-        Returns:
-            The reconstructed signed residual.
-
-        Raises:
-            TypeError: If any component is not an integer or is a boolean.
-            ValueError: If the token, sign or mantissa is outside its valid
-                range or a zero token carries sign/mantissa bits.
+        A zero token requires ``sign == 0`` and ``mantissa == 0``.
         """
         token_value = _require_integer(token, "token")
         sign_value = _require_integer(sign, "sign")

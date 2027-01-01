@@ -1,20 +1,19 @@
 """Canonical pixel buffers, causal traversal and shared neighborhood extraction.
 
 Implements the traversal, channel-order, causality and deterministic fallback
-contracts of C-ADR-0002 and C-ADR-0004, and the trusted validated image
-contract at the codec boundary of C-ADR-0007.
+contracts of C-ADR-0002 and the deterministic numeric path of C-ADR-0004, plus
+the trusted validated image boundary.
 
-Canonical buffers are ``(height, width, 3)`` NumPy arrays whose last axis is in
-progressive G -> R -> B order (index 0 G, 1 R, 2 B). RGB conversion at the I/O
-boundary is explicit and lossless. Traversal is channel-major G -> R -> B, then
-row-major raster order within each plane.
-
-At cursor ``(channel, row, col)`` only strictly causal spatial offsets of the
-current channel (``dr < 0`` or ``dr == 0 and dc < 0``) and already-decoded
-earlier channels are readable. Spatial coordinates outside the image bounds
-return the fixed fallback ``1 << (bit_depth - 1)`` (128 for 8-bit) without
-clamping; out-of-bounds previous-channel reads use the same fallback, while
-in-bounds previous-channel coordinates always return that channel's sample.
+Canonical buffers are ``(height, width, 3)`` NumPy arrays with last axis in
+progressive G -> R -> B order (index 0 G, 1 R, 2 B). Traversal is channel-major
+G -> R -> B, then row-major raster order within each plane. At cursor
+``(channel, row, col)`` only strictly causal spatial offsets of the current
+channel (``dr < 0`` or ``dr == 0 and dc < 0``) and already-decoded earlier
+channels are readable. Out-of-bounds reads return the fixed fallback
+``1 << (bit_depth - 1)`` (128 for 8-bit) without clamping. Public helpers
+validate canonical buffers, cursors, channels, bit depths and causal offsets,
+raising ``TypeError`` or ``ValueError`` on violation. Batch extraction matches
+streaming extraction via :func:`extract_causal_neighborhood`.
 """
 
 from collections.abc import Iterator, Sequence
@@ -120,31 +119,14 @@ class ImageSpec:
 
 
 def validate_bit_depth(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
-    """Validate that ``bit_depth`` is supported by this implementation.
-
-    Args:
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The validated bit depth.
-
-    Raises:
-        ValueError: If the bit depth is not supported.
-    """
+    """Validate and return the supported bit depth (currently 8-bit only)."""
     if bit_depth not in SUPPORTED_BIT_DEPTHS:
         raise ValueError(f"Unsupported bit depth: {bit_depth}; only 8-bit samples are supported.")
     return bit_depth
 
 
 def boundary_fallback(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
-    """Return the fixed out-of-bounds sample for ``bit_depth``.
-
-    Args:
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The midpoint sample ``1 << (bit_depth - 1)``.
-    """
+    """Return the fixed out-of-bounds sample ``1 << (bit_depth - 1)``."""
     validate_bit_depth(bit_depth)
     return 1 << (bit_depth - 1)
 
@@ -156,12 +138,7 @@ def validate_canonical_buffer(
 ) -> np.ndarray:
     """Validate shape, channel count and dtype of a canonical G -> R -> B buffer.
 
-    Args:
-        buffer: Candidate canonical pixel buffer.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The validated buffer.
+    Returns the validated buffer.
 
     Raises:
         TypeError: If ``buffer`` is not a NumPy array.
@@ -179,19 +156,7 @@ def rgb_to_canonical(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Convert an RGB image array to canonical G -> R -> B channel order.
-
-    Args:
-        rgb: ``(height, width, 3)`` array with R, G, B channel order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        A new independent canonical G -> R -> B array.
-
-    Raises:
-        TypeError: If the input is not a NumPy array.
-        ValueError: If the input shape or dtype is invalid.
-    """
+    """Convert an RGB array to a new independent canonical G -> R -> B buffer."""
     validate_bit_depth(bit_depth)
     expected_dtype = _dtype_for_bit_depth(bit_depth)
     _validate_three_channel_array(rgb, expected_dtype, "RGB image")
@@ -203,36 +168,13 @@ def canonical_to_rgb(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Convert a canonical G -> R -> B buffer to RGB channel order.
-
-    Args:
-        canonical: ``(height, width, 3)`` canonical buffer in G, R, B order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        A new independent RGB array.
-
-    Raises:
-        TypeError: If the input is not a NumPy array.
-        ValueError: If the input shape or dtype is invalid.
-    """
+    """Convert a canonical G -> R -> B buffer to a new independent RGB array."""
     validate_canonical_buffer(canonical, bit_depth=bit_depth)
     return np.ascontiguousarray(canonical[..., _RGB_CHANNEL_INDICES])
 
 
 def iter_traversal(height: int, width: int) -> Iterator[Cursor]:
-    """Yield every cursor in channel-major G -> R -> B raster order.
-
-    Args:
-        height: Image height in pixels.
-        width: Image width in pixels.
-
-    Returns:
-        An iterator over ``(channel, row, col)`` tuples.
-
-    Raises:
-        ValueError: If height or width is not positive.
-    """
+    """Yield every cursor in channel-major G -> R -> B raster order."""
     _validate_dimensions(height, width)
     for channel in range(CHANNEL_COUNT):
         for row in range(height):
@@ -241,19 +183,7 @@ def iter_traversal(height: int, width: int) -> Iterator[Cursor]:
 
 
 def iter_channel_traversal(height: int, width: int, channel: int) -> Iterator[Cursor]:
-    """Yield cursors for one channel plane in row-major raster order.
-
-    Args:
-        height: Image height in pixels.
-        width: Image width in pixels.
-        channel: Channel index in G -> R -> B order.
-
-    Returns:
-        An iterator over ``(channel, row, col)`` tuples for one channel.
-
-    Raises:
-        ValueError: If dimensions are not positive or channel is invalid.
-    """
+    """Yield cursors for one channel plane in row-major raster order."""
     _validate_dimensions(height, width)
     _validate_channel(channel)
     for row in range(height):
@@ -269,12 +199,10 @@ def extract_causal_quad_trusted(
     *,
     fallback: int,
 ) -> tuple[int, int, int, int]:
-    """Read the four standard causal neighbors without boundary validation.
+    """Read ``(left, north, north_west, north_east)`` from validated inputs.
 
-    Internal hot-path helper for callers that already validated the canonical
-    buffer, cursor and bit depth at the codec boundary. Returns
-    ``(left, north, north_west, north_east)`` in the shared order used by the
-    LOCO-I and shared causal context models.
+    Hot-path helper for callers that already validated the canonical buffer,
+    cursor and bit depth at the codec boundary.
     """
     width = buffer.shape[1]
     if row > 0 and 0 < col < width - 1:
@@ -300,11 +228,7 @@ def extract_causal_neighborhood_trusted(
     *,
     fallback: int,
 ) -> tuple[int, ...]:
-    """Read strictly causal spatial neighbors without validation or dispatch.
-
-    Internal helper for trusted callers that already validated the canonical
-    buffer, cursor, channel and spatial offsets at the codec boundary.
-    """
+    """Read validated spatial neighbors without validation or dispatch."""
     height, width = buffer.shape[0], buffer.shape[1]
     samples: list[int] = []
     for dr, dc in offsets:
@@ -326,23 +250,8 @@ def extract_causal_sample(
 ) -> int:
     """Read one causal neighbor at ``cursor``.
 
-    Spatial offsets ``(dr, dc)`` read the current channel and must be strictly
-    causal. Channel offsets ``(channel_delta, dr, dc)`` read an earlier channel
-    when ``channel_delta < 0`` at any spatial offset; ``channel_delta > 0``
-    (a later channel) is rejected.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        cursor: Current position ``(channel, row, col)``.
-        offset: Spatial or channel-relative causal offset.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The neighbor sample, or ``1 << (bit_depth - 1)`` if out of bounds.
-
-    Raises:
-        ValueError: If the buffer, cursor or offset violates the causal
-            contract.
+    ``offset`` is a spatial ``(dr, dc)`` pair or a channel-relative
+    ``(channel_delta, dr, dc)`` triple; later channels are rejected.
     """
     validate_canonical_buffer(buffer, bit_depth=bit_depth)
     channel, row, col = _validate_cursor(cursor, buffer.shape)
@@ -359,19 +268,7 @@ def extract_causal_neighborhood(
 ) -> tuple[int, ...]:
     """Read an ordered neighborhood of causal samples at ``cursor``.
 
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        cursor: Current position ``(channel, row, col)``.
-        offsets: Spatial or channel-relative causal offsets to read in order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        Samples matching ``offsets`` in order, with fixed fallback for
-        out-of-bounds coordinates.
-
-    Raises:
-        ValueError: If the buffer, cursor or any offset violates the causal
-            contract.
+    Returns samples in ``offsets`` order with fixed fallback out of bounds.
     """
     validate_canonical_buffer(buffer, bit_depth=bit_depth)
     channel, row, col = _validate_cursor(cursor, buffer.shape)
@@ -389,24 +286,10 @@ def extract_causal_plane(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Extract a causal neighborhood for every pixel of one channel plane.
+    """Extract a causal neighborhood for one channel plane.
 
-    The result at ``[row, col, index]`` equals
-    ``extract_causal_neighborhood(buffer, (channel, row, col), offsets)[index]``
-    for every valid pixel, including boundary positions.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        channel: Channel index in G -> R -> B order.
-        offsets: Spatial or channel-relative causal offsets to read in order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        An ``int64`` array of shape ``(height, width, len(offsets))``.
-
-    Raises:
-        ValueError: If the buffer, channel or any offset violates the causal
-            contract.
+    Returns an ``int64`` array of shape ``(height, width, len(offsets))`` and
+    matches :func:`extract_causal_neighborhood` for every position.
     """
     validate_canonical_buffer(buffer, bit_depth=bit_depth)
     _validate_channel(channel)

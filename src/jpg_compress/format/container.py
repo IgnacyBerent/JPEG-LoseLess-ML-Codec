@@ -1,40 +1,11 @@
-"""Versioned `.mjc` container format with strict pre-decode validation.
+"""Versioned ``.mjc`` container format with strict pre-decode validation.
 
-Implements the versioned self-describing container contract of C-ADR-0003, the
-deterministic bit-exact serialization rules of C-ADR-0004, the model artifact
-reference validation of C-ADR-0006 and the untrusted-edge validation boundary
-of C-ADR-0007. Container version 2 files have the exact layout::
-
-    magic bytes ``MJPG`` | header length (4-byte big-endian unsigned) |
-    UTF-8 JSON header | coder metadata section | payload bytes
-
-The JSON header has no duplicate, unknown or missing required keys and records
-``version`` (must be ``2``), image metadata (``width``, ``height``,
-``channels`` and ``bit_depth``), stable component IDs (``predictor``,
-``context_model`` and ``entropy``), the model reference (``model_id``,
-``model_version`` and ``model_hash``), ``coder_metadata_length``,
-``payload_length``, ``crc32`` and the optional JSON object ``extra``. Stable
-predictor IDs are ``loco_i``, ``linear``, ``gbdt`` and ``masked_cnn``;
-``loco_i`` must have all model fields absent or null, while each ML predictor
-requires ``model_id`` equal to its method ID, a safe ``model_version`` and a
-64-character lowercase hexadecimal SHA-256 ``model_hash``. ``context_model``
-is ``shared_causal`` and ``entropy`` is one of ``golomb_rice``, ``range`` or
-``rans``.
-
-Header schema validation is performed once by the strict Pydantic edge model in
-``jpg_compress.contracts`` and converted into the frozen internal
-:class:`ContainerHeader` contract; framing, duplicate-key/NaN rejection, UTF-8,
-section lengths and CRC32 remains explicit here.
-
-The coder metadata section contains exactly ``coder_metadata_length`` bytes;
-the remaining bytes are exactly the payload with ``payload_length`` bytes and
-CRC32 ``zlib.crc32(payload) & 0xFFFFFFFF``. Header serialization is sorted-key
-compact ASCII-compatible UTF-8 JSON without timestamps or floating-point
-values, so identical inputs produce identical bytes across locales and
-platforms. All header, identifier, model reference, length and CRC validation
-happens before any coder metadata or pixel decoding. This module contains no
-predictor, entropy or codec implementation logic and performs no I/O beyond
-reading and writing the supplied path.
+Implements the versioned container, deterministic serialization and model
+artifact reference validation of C-ADR-0003, C-ADR-0004 and C-ADR-0006 via the
+strict edge schemas in :mod:`jpg_compress.contracts`. The exact byte layout,
+header schema and validation order live in C-ADR-0003; this module owns
+magic/framing, duplicate-key/NaN rejection, UTF-8, section length and CRC32
+checks, with no predictor or entropy implementation logic.
 """
 
 import json
@@ -80,23 +51,8 @@ class _JsonConstantError(ValueError):
 class ContainerHeader:
     """Validated metadata of a version 2 ``.mjc`` container.
 
-    Attributes:
-        version: Container format version; must equal ``2``.
-        width: Positive image width in pixels.
-        height: Positive image height in pixels.
-        channels: Channel count; must equal ``3`` for the current codec.
-        bit_depth: Sample bit depth in ``[1, 16]``.
-        predictor: Stable predictor wire ID.
-        context_model: Stable context-model wire ID.
-        entropy: Stable entropy-backend wire ID.
-        model_id: Model method ID for ML predictors, or ``None`` for ``loco_i``.
-        model_version: Safe model bundle version identifier for ML predictors.
-        model_hash: Lowercase 64-character hexadecimal SHA-256 content hash.
-        coder_metadata_length: Non-negative coder metadata section length.
-        payload_length: Non-negative payload length.
-        crc32: CRC32 over the payload bytes.
-        extra: Optional JSON object metadata, or ``None``.
-        coder_metadata: Coder metadata bytes reconstructed from the file section.
+    Field meanings, ranges and model-reference rules follow C-ADR-0003; values
+    are validated before construction from external bytes.
     """
 
     version: int
@@ -177,25 +133,8 @@ def write_container(  # noqa: PLR0913 - fields mirror the container header
 ) -> None:
     """Write a deterministic version 2 container file.
 
-    Validates the constructed header and model reference before writing any
-    bytes. Identical inputs produce byte-identical files.
-
-    Args:
-        path: Destination ``.mjc`` path.
-        payload: Compressed payload bytes.
-        width: Positive image width.
-        height: Positive image height.
-        channels: Image channel count; must be ``3``.
-        bit_depth: Sample bit depth in ``[1, 16]``.
-        predictor: Stable predictor wire ID.
-        entropy: Stable entropy-backend wire ID.
-        context_model: Stable context-model wire ID.
-        coder_metadata: Coder-specific metadata bytes.
-        model_id: Model method ID for ML predictors.
-        model_version: Safe model bundle version for ML predictors.
-        model_hash: Lowercase 64-hex SHA-256 model content hash for ML
-            predictors.
-        extra: Optional JSON object metadata.
+    Validates the header, model reference, lengths and CRC before writing any
+    bytes; identical inputs produce byte-identical files.
 
     Raises:
         TypeError: If ``payload`` or ``coder_metadata`` is not bytes.
@@ -230,17 +169,13 @@ def write_container(  # noqa: PLR0913 - fields mirror the container header
 def read_container(path: Path) -> tuple[ContainerHeader, bytes]:
     """Read and strictly validate a version 2 container file.
 
-    Args:
-        path: Source ``.mjc`` path.
-
-    Returns:
-        The validated :class:`ContainerHeader` with reconstructed
-        ``coder_metadata`` bytes and the payload bytes.
+    Returns the validated :class:`ContainerHeader` (with reconstructed
+    ``coder_metadata``) and payload bytes.
 
     Raises:
-        ValueError: If magic, version, header framing/JSON/schema, component
-            IDs, model reference, lengths, trailing/truncated bytes or CRC32
-            validation fails. Validation completes before returning.
+        ValueError: If magic, version, framing/JSON/schema, component IDs, model
+            reference, lengths, trailing/truncated bytes or CRC32 validation
+            fails.
     """
     return _decode_container(path.read_bytes(), path.name)
 

@@ -1,4 +1,4 @@
-"""Helpers for running external commands used by benchmark codecs."""
+"""External command helpers for benchmark codecs."""
 
 import shutil
 import subprocess

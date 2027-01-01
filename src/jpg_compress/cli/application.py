@@ -1,10 +1,8 @@
 """File-level application workflows for the custom lossless codec.
 
-Implements the file workflow boundary of C-ADR-0001, C-ADR-0003 and
-C-ADR-0008. This module owns reading/writing lossless PPM/PNG files and
-delegates codec composition, prepared graph reuse and v2 container I/O to the
-composition root. The thin custom-codec benchmark adapter in
-:mod:`jpg_compress.codecs.own` performs no CLI orchestration or file workflow.
+Owns reading/writing lossless PPM/PNG files and delegates codec composition,
+prepared graph reuse and v2 container I/O to the composition root
+(C-ADR-0001, C-ADR-0003, C-ADR-0008).
 """
 
 from pathlib import Path
@@ -29,12 +27,12 @@ def compress_file(
     """Compress a PPM/PNG image into a v2 ``.mjc`` container file.
 
     Args:
-        input_path: Source ``.ppm`` or ``.png`` image path.
-        output_path: Destination ``.mjc`` container path.
+        input_path: Source ``.ppm`` or ``.png`` image.
+        output_path: Destination ``.mjc`` container.
         predictor: Stable predictor wire ID.
         entropy: Stable entropy-backend wire ID.
         model: Optional explicit model reference/path.
-        models_root: Optional model root directory for artifact lookup.
+        models_root: Optional model artifact root directory.
 
     Raises:
         TypeError: If ``models_root`` is not a ``Path``.
@@ -72,15 +70,14 @@ def decompress_file(
     """Decompress a v2 ``.mjc`` container into a lossless PPM/PNG image.
 
     Args:
-        input_path: Source ``.mjc`` container path.
-        output_path: Destination ``.ppm`` or ``.png`` image path.
-        models_root: Optional model root directory for artifact lookup.
+        input_path: Source ``.mjc`` container.
+        output_path: Destination ``.ppm`` or ``.png`` image.
+        models_root: Optional model artifact root directory.
 
     Raises:
-        ValueError: If the container, component IDs, model reference, image
-            output extension or decoded sample bounds are invalid.
-        RuntimeError: If an external PNG conversion command fails or is not
-            lossless.
+        ValueError: If the container, component IDs, model reference, output
+            extension or decoded sample bounds are invalid.
+        RuntimeError: If an external PNG conversion fails or is not lossless.
     """
     session = CompositionSession()
     image = decode_image(input_path, models_root=models_root, session=session)

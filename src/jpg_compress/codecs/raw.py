@@ -1,4 +1,4 @@
-"""Uncompressed PPM baseline."""
+"""Uncompressed PPM baseline encoder."""
 
 from pathlib import Path
 

@@ -1,19 +1,8 @@
 """Benchmark orchestration for comparing image codecs.
 
-Implements the benchmark protocol of C-ADR-0005 and the composition-session
-and prepared-codec lifecycle of C-ADR-0008. One composition session is owned
-by each benchmark run: all custom codec configurations/models are prepared and
-validated before iterating images, and prepared codecs are reused sequentially
-across every image and configuration without parallel or reentrant use.
-
-Timing convention: setup work (session creation, component resolution and
-verification, codec graph construction, model loading/validation,
-PNG-to-PPM conversion, reading the input image and output path setup) is never
-counted. For custom codecs the timed scope is exactly ``Codec.encode`` (stream
-entry/reset through entropy finish); container serialization/writing runs
-outside the timer while the reported size is the full written container. For
-external codec adapters, their existing self-reported command/codec duration is
-used.
+Runs the protocol of C-ADR-0005 with one per-run composition session and
+prepared codecs reused sequentially per C-ADR-0008. Setup and container writing
+are excluded from custom-codec timing; reported sizes are full container sizes.
 """
 
 import sys
@@ -53,14 +42,7 @@ class PreparedOwnCodec:
 
 
 def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
-    """Resolve and prepare all custom benchmark codec configurations.
-
-    Args:
-        session: Composition session owned by the current benchmark run.
-
-    Returns:
-        Prepared custom codecs in ``OWN_CODECS`` registry order.
-    """
+    """Resolve and prepare all custom codec configurations in registry order."""
     prepared: list[PreparedOwnCodec] = []
     for name, spec in OWN_CODECS.items():
         selection = SelectionKey(
@@ -87,17 +69,10 @@ def benchmark_image(
     *,
     prepared_own_codecs: tuple[PreparedOwnCodec, ...] | None = None,
 ) -> list[dict[str, object]]:
-    """Benchmark every codec on one PNG image.
+    """Benchmark every codec on one PNG image and return one row per codec.
 
-    Args:
-        png_path: Source PNG image path.
-        tmp_dir: Temporary directory for PPM and codec outputs.
-        prepared_own_codecs: Prepared custom codecs reused from the owning
-            benchmark run. When omitted, a one-shot session prepares them for
-            this direct call.
-
-    Returns:
-        One result row per external and custom codec.
+    When ``prepared_own_codecs`` is omitted, a one-shot session prepares custom
+    codecs for this call.
     """
     own_codecs = (
         prepared_own_codecs
@@ -148,12 +123,12 @@ def benchmark_image(
 
 
 def run_benchmark(folder: Path, out: Path, *, limit: int | None = None) -> pd.DataFrame:
-    """Run the benchmark matrix over PNG files in ``folder``.
+    """Run the benchmark matrix over sorted PNG files in ``folder``.
 
     Args:
         folder: Directory containing PNG files.
         out: Destination CSV path.
-        limit: Optional maximum number of sorted PNG files to process.
+        limit: Optional maximum number of PNG files.
 
     Returns:
         DataFrame containing all benchmark rows.
@@ -205,7 +180,6 @@ def run_benchmark(folder: Path, out: Path, *, limit: int | None = None) -> pd.Da
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
 
-    # Podsumowanie średnich dla każdego kodera
     summary = (
         df.groupby("codec", sort=False)[
             ["size_kb", "bpp", "ratio", "savings_pct", "time_s", "mp_per_s"]

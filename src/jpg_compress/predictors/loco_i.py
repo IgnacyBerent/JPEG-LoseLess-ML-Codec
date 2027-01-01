@@ -1,12 +1,9 @@
-"""MED/LOCO-I baseline prediction over shared causal neighborhoods.
+"""MED/LOCO-I baseline predictor over shared causal neighborhoods.
 
-Implements the classical LOCO-I median-edge (MED) baseline and its strictly
-causal integer prediction contract for C-ADR-0001, C-ADR-0002, C-ADR-0004,
-P-ADR-0001, P-ADR-0005 and P-ADR-0006. Neighbors and boundary handling come
-exclusively from the shared causal helper in ``jpg_compress.utils.pixels``;
-final predictions use the shared C-ADR-0004 clamp helper and residuals are
-``actual - predicted``. The concrete ``LocoIPredictor`` implements the injected
-codec-boundary protocol under stable ID ``loco_i`` with no model bundle.
+Implements the classical median-edge predictor under stable ID ``loco_i`` with
+no model bundle (C-ADR-0002, C-ADR-0004, P-ADR-0001, P-ADR-0006). Neighbors and
+boundaries come from the shared causal helper in ``jpg_compress.utils.pixels``;
+final predictions use the shared clamp helper.
 """
 
 from typing import Final
@@ -58,18 +55,8 @@ class LocoIPredictor:
     ) -> int:
         """Predict one subpixel at ``cursor`` using only causal MED neighbors.
 
-        Args:
-            buffer: Canonical G -> R -> B pixel buffer.
-            cursor: Current position ``(channel, row, col)``.
-            bit_depth: Declared sample bit depth.
-
         Returns:
             The clamped integer MED prediction for the subpixel at ``cursor``.
-
-        Raises:
-            TypeError: If ``buffer`` is not a NumPy array.
-            ValueError: If the buffer, cursor or bit depth violates the
-                contract.
         """
         return predict_pixel(buffer, cursor, bit_depth=bit_depth)
 
@@ -80,7 +67,7 @@ class LocoIPredictor:
         *,
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> int:
-        """Predict for a codec-validated buffer, cursor and bit depth."""
+        """Predict for codec-validated inputs without revalidation."""
         return _predict_pixel_trusted(buffer, cursor, bit_depth=bit_depth)
 
     def predict_channel(
@@ -90,18 +77,14 @@ class LocoIPredictor:
         *,
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> np.ndarray:
-        """Predict every subpixel of one channel plane in batch."""
+        """Predict one channel plane in batch (matches :meth:`predict` per position)."""
         return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
 
 
 def create_loco_i_predictor(*, bundle: object | None = None) -> LocoIPredictor:
     """Construct the model-free LOCO-I/MED predictor.
 
-    Args:
-        bundle: Must be ``None`` because ``loco_i`` requires no model bundle.
-
-    Returns:
-        A new stateless ``LocoIPredictor`` instance.
+    ``bundle`` must be ``None``.
 
     Raises:
         ValueError: If a model bundle is supplied.
@@ -112,15 +95,7 @@ def create_loco_i_predictor(*, bundle: object | None = None) -> LocoIPredictor:
 
 
 def residual(actual: int, predicted: int) -> int:
-    """Return the shared signed residual defined as ``actual - predicted``.
-
-    Args:
-        actual: Reconstructed or source sample value.
-        predicted: Clamped integer prediction for the same subpixel.
-
-    Returns:
-        The signed integer residual ``actual - predicted``.
-    """
+    """Return the shared signed residual ``actual - predicted``."""
     return shared_residual(actual, predicted)
 
 
@@ -133,22 +108,8 @@ def med_predict(
 ) -> int:
     """Compute the clamped integer MED/LOCO-I prediction.
 
-    Applies the fixed LOCO-I rule to ``a = left``, ``b = north`` and
-    ``c = north_west``: ``min(a, b)`` when ``c >= max(a, b)``, ``max(a, b)``
-    when ``c <= min(a, b)``, otherwise ``a + b - c``. The result is clamped to
-    ``[0, (1 << bit_depth) - 1]`` per C-ADR-0004.
-
-    Args:
-        left: Causal left neighbor ``a`` or the shared boundary fallback.
-        north: Causal north neighbor ``b`` or the shared boundary fallback.
-        north_west: Causal north-west neighbor ``c`` or the shared fallback.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The clamped integer MED prediction in ``[0, (1 << bit_depth) - 1]``.
-
-    Raises:
-        ValueError: If ``bit_depth`` is not supported.
+    Applies the MED rule to ``left``, ``north`` and ``north_west`` and clamps
+    per C-ADR-0004.
     """
     validate_bit_depth(bit_depth)
     prediction = _med_value(left, north, north_west)
@@ -161,19 +122,7 @@ def predict_pixel(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> int:
-    """Predict one subpixel at ``cursor`` using only causal neighbors.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        cursor: Current position ``(channel, row, col)``.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The clamped integer MED prediction for the subpixel at ``cursor``.
-
-    Raises:
-        ValueError: If the buffer, cursor or bit depth violates the contract.
-    """
+    """Predict one subpixel at ``cursor`` using only causal neighbors."""
     neighbors = extract_causal_neighborhood(
         buffer,
         cursor,
@@ -232,25 +181,7 @@ def predict_channel(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Predict every subpixel of one channel plane in batch.
-
-    The result at ``[row, col]`` equals
-    ``predict_pixel(buffer, (channel, row, col), bit_depth=bit_depth)`` for
-    every position, including boundaries, and never reads current or future
-    samples per C-ADR-0002.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        channel: Channel index in G -> R -> B order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        An ``int64`` array of shape ``(height, width)`` with clamped integer
-        MED predictions.
-
-    Raises:
-        ValueError: If the buffer, channel or bit depth violates the contract.
-    """
+    """Predict one channel plane in batch (matches :func:`predict_pixel` per position)."""
     return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
 
 

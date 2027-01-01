@@ -4,23 +4,24 @@ dataset source: <https://github.com/MohamedBakrAli/Kodak-Lossless-True-Color-Ima
 
 ```text
 src/jpg_compress/
-├── cli/          # command-line entry point and argument parsing
-├── benchmark/    # benchmark orchestration and CSV summary
-├── codecs/       # external benchmark adapters and custom codec adapter
-├── predictors/   # pixel predictor interfaces and implementations
-├── entropy/      # entropy coder interfaces and implementations
-├── format/       # versioned .mjc container format
-└── utils/        # image conversion and external process helpers
+├── cli/          # parser, file workflows, benchmark orchestration and composition root
+├── codecs/       # external benchmark adapters, custom adapter and codec loop
+├── predictors/   # predictor protocol, registry, shared features and LOCO-I/MED
+├── entropy/      # facade, mappers, context model and entropy backends
+├── format/       # versioned .mjc container validation and serialization
+├── utils/        # image I/O, causal pixel helpers, fixed-point and process helpers
+├── contracts.py  # wire-contract enums and strict edge schemas
+└── models.py     # model artifact metadata helpers
 ```
 
 ## Usage
 
 ```bash
-# Run the baseline benchmark
+# Run the codec benchmark matrix on the dataset
 uv run jpg-compress benchmark dataset/ --out results/benchmark_results.csv
 
-# Compress / decompress with the custom codec (API scaffolded)
-uv run jpg-compress compress input.png -o output.mjc
+# Compress / decompress a lossless PPM or PNG image with the custom codec
+uv run jpg-compress compress input.png -o output.mjc --predictor loco_i --entropy golomb_rice
 uv run jpg-compress decompress output.mjc -o restored.png
 ```
 

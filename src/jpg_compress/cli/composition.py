@@ -1,27 +1,11 @@
 """Single composition root for predictors, entropy facade, codec and container.
 
-Implements the constructor dependency-injection and composition-root-only
-construction contract of C-ADR-0001, the causal G -> R -> B codec boundary of
-C-ADR-0002, the versioned container and model-reference validation of
-C-ADR-0003, the deterministic integer path of C-ADR-0004, the model artifact
-boundary of C-ADR-0006, the selected entropy backends and facade composition of
-E-ADR-0001 and E-ADR-0004, the predictor selection/per-channel artifact
-boundaries of P-ADR-0001 and P-ADR-0005, and the composition-session and
-prepared-codec lifecycle of C-ADR-0008.
-
-Component resolution validates known/wired stable IDs, protocols, bit depth and
-entropy compatibility once when a codec is prepared. A :class:`CompositionSession`
-owned by one CLI command or benchmark run caches the configured ``Codec`` graph
-by immutable :class:`SelectionKey` so it can be reused sequentially across
-streams. Container/header/model-reference validation stays in the format layer,
-and image validation stays at the codec boundary. Explicit CLI/API selection
-model arguments are rejected for model-free predictors at the selection edge.
-
-Lazy imports are narrow: predictor factories resolve through the lazy registry,
-and context/facade/backend classes are imported in builders, but importing this
-module may still load entropy/codecs package modules for interfaces and stable
-wire-ID constants. Only the CLI package entrypoint and ``cli.benchmark``/pandas
-are kept lazy by the CLI package.
+Resolves stable IDs once into a cached ``Codec`` per immutable
+:class:`SelectionKey`, owned by one CLI command or benchmark run and reused
+sequentially across streams (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004,
+C-ADR-0006, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
+Container validation stays in the format layer; image validation stays at the
+codec boundary.
 """
 
 from dataclasses import dataclass
@@ -56,16 +40,8 @@ WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID,)
 class SelectionKey:
     """Immutable identity of one configured codec graph in a session cache.
 
-    Attributes:
-        predictor_id: Stable predictor wire ID.
-        entropy_id: Stable entropy-backend wire ID.
-        context_model_id: Stable context-model wire ID.
-        bit_depth: Declared sample bit depth.
-        model: Optional explicit model reference/path for artifact resolution.
-        models_root: Optional model root directory for artifact lookup.
-        model_id: Validated container-header model ID for decode selections.
-        model_version: Validated container-header model version for decode.
-        model_hash: Validated container-header model hash for decode.
+    Model-reference fields carry validated container-header values for decode
+    selections.
     """
 
     predictor_id: str
@@ -118,11 +94,9 @@ class SelectionKey:
 class CompositionSession:
     """Owns prepared codec graphs for one sequential CLI or benchmark run.
 
-    A session caches one configured ``Codec`` per immutable
-    :class:`SelectionKey`. Prepared codecs must be used sequentially; never
-    share one prepared codec across threads or run nested/reentrant streams
-    (C-ADR-0008). Sessions are not thread-safe and must not be module-level
-    shared state.
+    Prepared codecs are cached by :class:`SelectionKey` and used sequentially
+    only; the session is not thread-safe and must not be module-global
+    (C-ADR-0008).
     """
 
     def __init__(self) -> None:
@@ -141,22 +115,13 @@ class CompositionSession:
     ) -> Codec:
         """Prepare and cache one configured codec graph.
 
-        Args:
-            predictor_id: Stable predictor wire ID.
-            entropy_id: Stable entropy-backend wire ID.
-            context_model_id: Stable context-model wire ID.
-            model: Optional explicit model reference/path.
-            models_root: Optional model root directory for artifact lookup.
-            bit_depth: Declared sample bit depth.
-
-        Returns:
-            The cached prepared ``Codec`` for the immutable selection key.
+        Returns the cached prepared ``Codec`` for the immutable selection key.
 
         Raises:
-            TypeError: If ``models_root`` is not a ``Path`` or a resolved
-                component fails protocol verification.
+            TypeError: If ``models_root`` is not a ``Path`` or a component
+                fails protocol verification.
             ValueError: If a component ID is unknown/not wired, the bit depth
-                is unsupported, or entropy component compatibility fails.
+                is unsupported, or entropy compatibility fails.
         """
         selection = SelectionKey(
             predictor_id=predictor_id,
@@ -172,22 +137,14 @@ class CompositionSession:
         """Return the cached codec for ``selection``, building it once.
 
         Explicit selection model arguments are validated against the predictor
-        descriptor before the codec is built or cached. Header-derived model
-        references are validated by the format layer and use
-        :meth:`prepare_for_header` instead.
-
-        Args:
-            selection: Immutable codec selection key.
-
-        Returns:
-            The cached prepared ``Codec``.
+        descriptor before construction; header-derived model references use
+        :meth:`prepare_for_header`.
 
         Raises:
             TypeError: If a resolved component fails protocol verification.
-            ValueError: If the selection has an unknown/not-wired ID,
-                unsupported bit depth, incompatible entropy components, or an
-                unsupported explicit model/model reference for a model-free
-                predictor.
+            ValueError: If the selection has unknown/not-wired IDs, unsupported
+                bit depth, incompatible entropy components or unsupported model
+                input.
         """
         _validate_selection_model_input(selection)
         return self._get_or_build(selection)
@@ -200,21 +157,14 @@ class CompositionSession:
     ) -> Codec:
         """Resolve a validated container header to a prepared codec.
 
-        The header has already been validated by the format layer; no header
-        or model-reference validation is duplicated here. Entropy metadata is
-        still validated per untrusted file by the codec's decoder stream entry.
-
-        Args:
-            header: Validated v2 container header.
-            models_root: Optional model root directory for artifact lookup.
-
-        Returns:
-            The cached prepared ``Codec`` matching the header selection.
+        Header and model-reference validation is owned by the format layer;
+        entropy metadata is still validated per untrusted file by the decoder
+        stream entry.
 
         Raises:
             TypeError: If a resolved component fails protocol verification.
-            ValueError: If the header selects an unknown/not-wired component
-                ID, unsupported bit depth or incompatible entropy components.
+            ValueError: If the header selects unknown/not-wired component IDs,
+                unsupported bit depth or incompatible entropy components.
         """
         selection = SelectionKey.from_header(header, models_root=models_root)
         return self._get_or_build(selection)
@@ -244,10 +194,6 @@ def build_codec(
     """Resolve component IDs and construct a configured ``Codec``.
 
     One-shot convenience wrapper around a fresh :class:`CompositionSession`.
-
-    Returns:
-        A configured ``Codec`` owning the injected predictor and entropy
-        facade.
     """
     return CompositionSession().prepare(
         predictor_id,
@@ -285,7 +231,7 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
     Image validation is owned by the codec boundary.
 
     Args:
-        image: ``(height, width, 3)`` ``uint8`` canonical G -> R -> B image.
+        image: Canonical ``(height, width, 3)`` ``uint8`` G -> R -> B image.
         output_path: Destination ``.mjc`` path.
         predictor_id: Stable predictor wire ID.
         entropy_id: Stable entropy-backend wire ID.
@@ -293,8 +239,7 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
         model: Optional explicit model reference/path.
         models_root: Optional model root directory.
         bit_depth: Declared sample bit depth.
-        session: Optional owning composition session; a fresh session is used
-            for a one-shot call when omitted.
+        session: Optional owning session for one-shot or reused encoding.
 
     Raises:
         TypeError: If ``image`` is not a NumPy array, ``models_root`` is not a
@@ -322,15 +267,7 @@ def write_encoded_image(
     encoded: EncodedPayload,
     selection: SelectionKey,
 ) -> None:
-    """Serialize an encoded payload into a v2 container with selection metadata.
-
-    Args:
-        output_path: Destination ``.mjc`` path.
-        image: Original canonical image providing width and height.
-        encoded: Encoded payload and coder metadata from a prepared codec.
-        selection: Selection key supplying component IDs, bit depth and model
-            reference header fields.
-    """
+    """Serialize an encoded payload into a v2 container with selection metadata."""
     height = int(image.shape[0])
     width = int(image.shape[1])
     write_container(
@@ -358,19 +295,8 @@ def decode_image(
 ) -> np.ndarray:
     """Read, validate and decode a v2 container into a canonical image.
 
-    Container magic, version, metadata, component IDs, model reference,
-    lengths and CRC32 are validated by :func:`read_container` before any
-    coder metadata or pixel decoding occurs.
-
-    Args:
-        input_path: Source ``.mjc`` path.
-        models_root: Optional model root directory for artifact lookup.
-        session: Optional owning composition session; a fresh session is used
-            for a one-shot call when omitted.
-
-    Returns:
-        The reconstructed ``(height, width, 3)`` ``uint8`` canonical
-        G -> R -> B image.
+    Container header, model reference, lengths and CRC32 are validated by
+    :func:`read_container` before any coder metadata or pixel decoding occurs.
     """
     header, payload = read_container(input_path)
     active_session = session if session is not None else CompositionSession()
@@ -449,12 +375,11 @@ def _validate_selection_ids(selection: SelectionKey) -> None:
 
 
 def _load_model_bundle(_selection: SelectionKey) -> object | None:
-    """Resolve and load model artifacts for a selection (T-0012 seam).
+    """Resolve and load model artifacts for a selection.
 
-    T-0012 owns explicit model-reference and container-header model-reference
-    artifact resolution, validation, loading and caching under
-    ``selection.models_root``. No ML predictor is wired yet, so this seam
-    returns no bundle without performing artifact I/O.
+    Model-bundle resolution, validation, loading and caching follow P-ADR-0005
+    and C-ADR-0006 under ``selection.models_root``. No ML predictor is wired
+    yet, so this seam returns no bundle without artifact I/O.
     """
     return None
 

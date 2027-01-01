@@ -1,9 +1,4 @@
-"""Model artifact metadata helpers.
-
-Trained predictor artifacts live in the top-level ``models/`` directory.
-Metadata is stored next to them as JSON so experiments remain reproducible
-and the decoder can verify which predictor and training data were used.
-"""
+"""Model artifact metadata persistence (C-ADR-0006)."""
 
 import json
 from dataclasses import asdict, dataclass, field

@@ -1,4 +1,4 @@
-"""Lossy and lossless JPEG baselines."""
+"""JPEG quality-95 and lossless JPEG baseline encoders."""
 
 from pathlib import Path
 

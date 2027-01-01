@@ -1,20 +1,9 @@
 """Stable predictor ID registry and per-channel bundle contract.
 
-Implements the stable component-ID composition contract of C-ADR-0001, the
-selected method list of P-ADR-0001, the per-channel bundle model of P-ADR-0005
-and the shared predictor contract of P-ADR-0006.
-
-Stable wire IDs are module-level ``Final`` constants, never derived from class
-names: ``loco_i`` requires no model bundle, while ``linear``, ``gbdt`` and
-``masked_cnn`` each resolve one conceptual predictor method to one validated
-G/R/B bundle loaded through T-0012 and identified by the matching ``linear``,
-``gbdt`` or ``masked_cnn`` model method layout key. Predictor methods use no
-channel-identity feature; channel availability comes only from the progressive
-G -> R -> B order of P-ADR-0006.
-
-The registry is a pure immutable lookup of descriptors and lazy factories. It
-never constructs concrete predictors; only the composition root resolves a
-factory and invokes it with any validated bundle.
+Registers stable wire IDs and lazy composition-root factories (C-ADR-0001,
+P-ADR-0001, P-ADR-0005, P-ADR-0006). ``loco_i`` needs no bundle; ``linear``,
+``gbdt`` and ``masked_cnn`` each resolve to one validated G/R/B bundle per
+P-ADR-0005. The registry is an immutable lookup and never constructs predictors.
 """
 
 import importlib
@@ -46,16 +35,12 @@ class PredictorDescriptor:
     Attributes:
         predictor_id: Stable wire predictor ID stored in container headers.
         method: Human-readable conceptual predictor method.
-        requires_model_bundle: Whether the predictor needs a trained model
-            bundle loaded and validated by the composition root.
-        model_method: Per-channel bundle layout key per P-ADR-0005
-            (``linear``, ``gbdt`` or ``masked_cnn``), or ``None`` for model-free
-            predictors.
-        requires_per_channel_bundle: Whether one conceptual predictor ID must
-            resolve to one validated G/R/B bundle.
-        factory_path: Lazy factory resolution contract in
-            ``module:attribute`` form; the attribute is called with a keyword
-            ``bundle`` argument by the composition root.
+        requires_model_bundle: Whether a validated model bundle is required.
+        model_method: Per-channel bundle layout key per P-ADR-0005, or ``None``.
+        requires_per_channel_bundle: Whether one ID resolves one validated G/R/B
+            bundle.
+        factory_path: Lazy ``module:attribute`` factory called by the
+            composition root with keyword ``bundle``.
     """
 
     predictor_id: str
@@ -114,12 +99,6 @@ def known_predictor_ids() -> tuple[str, ...]:
 def get_predictor_descriptor(predictor_id: str) -> PredictorDescriptor:
     """Return the immutable descriptor for a stable predictor ID.
 
-    Args:
-        predictor_id: Stable wire predictor ID.
-
-    Returns:
-        The descriptor registered for ``predictor_id``.
-
     Raises:
         ValueError: If ``predictor_id`` is unknown; the message lists all known
             predictor IDs.
@@ -136,19 +115,12 @@ def get_predictor_descriptor(predictor_id: str) -> PredictorDescriptor:
 def get_predictor_factory(predictor_id: str) -> PredictorFactory:
     """Return a lazy composition-root factory for a stable predictor ID.
 
-    The registry itself performs no construction or module loading. The
-    returned callable imports the declared factory only when the composition
-    root invokes it, then passes through the optional validated bundle.
-
-    Args:
-        predictor_id: Stable wire predictor ID.
-
-    Returns:
-        A callable accepting keyword ``bundle`` and returning a ``Predictor``.
+    The returned callable imports the declared factory only when invoked and
+    passes through the optional validated bundle.
 
     Raises:
-        ValueError: If ``predictor_id`` is unknown; the message lists all known
-            predictor IDs, or if its factory resolution contract is malformed.
+        ValueError: If ``predictor_id`` is unknown (the message lists all known
+            predictor IDs) or its factory path is malformed.
     """
     descriptor = get_predictor_descriptor(predictor_id)
     module_name, separator, attribute_name = descriptor.factory_path.partition(":")

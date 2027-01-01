@@ -1,4 +1,4 @@
-"""Command-line interface for jpg-compress."""
+"""CLI parser, request validation and command dispatch."""
 
 import argparse
 import sys
@@ -107,9 +107,8 @@ def main(argv: list[str] | None = None) -> None:
 class _CallableCliModule(ModuleType):
     """Keep ``jpg_compress.cli.main`` callable after submodule import.
 
-    Importing this submodule attaches the module object as the package
-    ``main`` attribute; making the module callable preserves the
-    ``jpg_compress.cli:main`` entrypoint behavior.
+    Importing the submodule attaches the module as package ``main``; callability
+    preserves the ``jpg_compress.cli:main`` entrypoint.
     """
 
     def __call__(self, argv: list[str] | None = None) -> None:

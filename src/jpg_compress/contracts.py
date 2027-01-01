@@ -1,13 +1,10 @@
 """Leaf wire-contract enums and strict Pydantic edge schemas.
 
-Implements the untrusted-edge validation boundary of C-ADR-0007 and the stable
-component-ID wire contract of C-ADR-0003, E-ADR-0004 and E-ADR-0005. This
-module is a dependency leaf: it imports no other ``jpg_compress`` modules.
-Pydantic v2 strict, frozen, extra-forbidding models validate external JSON,
-coder metadata and CLI request data only at schema edges; they are never used
-in per-pixel prediction, context or bitstream hot paths. Explicit framing,
-length, CRC, checksum, bitstream and sample-range checks remain in their owning
-modules.
+Implements the untrusted-edge validation boundary of C-ADR-0007 and stable
+component-ID wire contracts of C-ADR-0003, E-ADR-0004 and E-ADR-0005. This
+module imports no other ``jpg_compress`` modules; strict frozen Pydantic models
+validate external JSON, coder metadata and CLI requests only at schema edges,
+never in per-pixel or bitstream hot paths.
 """
 
 import base64
@@ -240,17 +237,17 @@ class ContainerHeaderSchema(StrictContractModel):
 
 
 class ModelBundleChannelSchema(StrictContractModel):
-    """Future per-channel artifact metadata entry (loading owned by T-0012)."""
+    """Per-channel artifact metadata entry (loading per P-ADR-0005)."""
 
     filename: str = Field(min_length=1)
     sha256: str = Field(pattern=SHA256_HEX_PATTERN)
 
 
 class ModelBundleMetadataSchema(StrictContractModel):
-    """Typed schema reserved for the future model-bundle metadata contract.
+    """Typed schema for the model-bundle metadata contract.
 
-    Artifact layout, checksum recomputation and loading/validation behavior
-    remain owned by T-0012; this schema only fixes the external field shape.
+    Artifact layout, checksum recomputation and loading validation follow
+    P-ADR-0005 and C-ADR-0006; this schema fixes the external field shape.
     """
 
     schema_version: Literal[1]

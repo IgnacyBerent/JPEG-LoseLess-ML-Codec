@@ -1,4 +1,4 @@
-"""Command-line interface package with lazy entrypoint resolution."""
+"""Command-line interface public entrypoint."""
 
 __all__ = ["main"]
 

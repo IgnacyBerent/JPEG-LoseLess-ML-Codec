@@ -1,30 +1,9 @@
-"""Shared causal feature contract and builder for all ML predictors.
+"""Shared causal feature contract and builder for ML predictors.
 
-Implements the shared target and feature contract of C-ADR-0001, C-ADR-0002,
-C-ADR-0004, P-ADR-0001, P-ADR-0005 and P-ADR-0006. The supervised target is the
-shared MED residual ``actual_pixel - MED_prediction``. Features are strictly
-causal integer values extracted through the shared helper in
-``jpg_compress.utils.pixels``; current or future pixels, future rows and later
-channels are never read.
-
-The stable feature order is the same for every predictor. For a pixel at cursor
-``(channel, row, col)`` the vector is ``int64`` with names returned by
-``feature_names(channel)``:
-
-1. Six spatial neighbors from ``STANDARD_OFFSETS``: left, north, north-west,
-   north-east, two-north, two-left (boundary values use the shared fallback).
-2. Three local gradients: ``north_east - north``, ``north - north_west`` and
-   ``north_west - left``.
-3. Local activity: the sum of the absolute values of the three gradients.
-4. Local variance: the integer floor of the population variance over the six
-   spatial neighbors, ``(N * sum(x^2) - sum(x)^2) // N^2`` with ``N = 6``.
-5. The clamped MED prediction from ``jpg_compress.predictors.loco_i``.
-6. Already-decoded previous-channel values at the same coordinate in G -> R -> B
-   order: none for G, ``prev_g`` for R, and ``prev_g`` then ``prev_r`` for B.
-   Unavailable previous channels have no slots and are never fabricated.
-
-Batch extraction returns shape ``(height, width, len(feature_names(channel)))``
-with dtype ``int64`` and equals streaming extraction pixel for pixel.
+Implements the shared target and feature contract of P-ADR-0006 with C-ADR-0002
+causal access, C-ADR-0004 deterministic integer values and P-ADR-0001 method
+selection. Features come from the shared causal helper only; feature order and
+names are defined by ``feature_names(channel)``.
 """
 
 from typing import Final
@@ -80,14 +59,9 @@ _VARIANCE_DENOMINATOR: Final = _SPATIAL_FEATURE_COUNT * _SPATIAL_FEATURE_COUNT
 
 
 def feature_names(channel: int) -> tuple[str, ...]:
-    """Return the ordered feature names available for one channel.
+    """Return the ordered feature names for one channel.
 
-    Args:
-        channel: Channel index in G -> R -> B order.
-
-    Returns:
-        Feature names in their stable vector order; previous-channel features
-        exist only for already-decoded earlier channels.
+    Previous-channel features exist only for already-decoded earlier channels.
 
     Raises:
         ValueError: If ``channel`` is not a valid channel index.
@@ -102,20 +76,7 @@ def extract_features(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> tuple[int, ...]:
-    """Extract the ordered causal feature vector at ``cursor``.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        cursor: Current position ``(channel, row, col)``.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        Integer feature values in ``feature_names(channel)`` order.
-
-    Raises:
-        TypeError: If ``buffer`` is not a NumPy array.
-        ValueError: If the buffer, cursor or bit depth violates the contract.
-    """
+    """Extract the ordered causal feature vector at ``cursor``."""
     spatial = extract_causal_neighborhood(
         buffer,
         cursor,
@@ -165,23 +126,11 @@ def extract_feature_plane(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Extract the causal feature plane for every pixel of one channel.
+    """Extract the causal feature plane for one channel.
 
-    The result at ``[row, col, index]`` equals
-    ``extract_features(buffer, (channel, row, col), bit_depth=bit_depth)[index]``
-    for every position, including boundaries.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        channel: Channel index in G -> R -> B order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        An ``int64`` array of shape
-        ``(height, width, len(feature_names(channel)))``.
-
-    Raises:
-        ValueError: If the buffer, channel or bit depth violates the contract.
+    Returns an ``int64`` array of shape
+    ``(height, width, len(feature_names(channel)))`` and matches
+    :func:`extract_features` pixel for pixel.
     """
     _validate_channel(channel)
     offsets: tuple[CausalOffset, ...] = (
@@ -208,15 +157,7 @@ def extract_feature_plane(
 
 
 def med_target(actual: int, predicted: int) -> int:
-    """Return the shared MED-residual target ``actual - predicted``.
-
-    Args:
-        actual: Source sample value at the target subpixel.
-        predicted: Clamped MED prediction for the same subpixel.
-
-    Returns:
-        The signed integer target value.
-    """
+    """Return the shared MED-residual target ``actual - predicted``."""
     return actual - predicted
 
 
@@ -227,20 +168,7 @@ def extract_target(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> int:
-    """Return the streaming shared MED-residual target at ``cursor``.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer.
-        cursor: Current position ``(channel, row, col)``.
-        actual: Source sample value at ``cursor``.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        The signed integer target ``actual - MED_prediction``.
-
-    Raises:
-        ValueError: If the buffer, cursor or bit depth violates the contract.
-    """
+    """Return the streaming shared MED-residual target at ``cursor``."""
     prediction = predict_pixel(buffer, cursor, bit_depth=bit_depth)
     return med_target(actual, prediction)
 
@@ -251,20 +179,7 @@ def extract_target_plane(
     *,
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
-    """Compute every shared MED-residual target in a channel plane.
-
-    Args:
-        buffer: Canonical G -> R -> B pixel buffer holding source samples.
-        channel: Channel index in G -> R -> B order.
-        bit_depth: Declared sample bit depth.
-
-    Returns:
-        An ``int64`` array of shape ``(height, width)`` equal to
-        ``actual_pixel - MED_prediction``.
-
-    Raises:
-        ValueError: If the buffer, channel or bit depth violates the contract.
-    """
+    """Compute every shared MED-residual target in one channel plane."""
     _validate_channel(channel)
     predictions = predict_channel(buffer, channel, bit_depth=bit_depth)
     actual = np.asarray(buffer[..., channel], dtype=np.int64)

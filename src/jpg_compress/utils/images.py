@@ -1,12 +1,11 @@
 """Lossless PPM/PNG image I/O and RGB conversion helpers.
 
-Implements the lossless image boundary contract supporting the container and
-codec decisions of C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004,
-C-ADR-0006, E-ADR-0001, E-ADR-0004, P-ADR-0001 and P-ADR-0005. PPM P6 8-bit
-RGB files are parsed and written strictly and converted at the I/O boundary to
-and from the canonical G -> R -> B buffer order of C-ADR-0002 via the shared
-pixel helpers. PNG conversion is delegated to the existing ffmpeg helper and
-verified for dimensions and losslessness through temporary PPM files.
+PPM P6 8-bit RGB files are parsed/written strictly and converted at the I/O
+boundary to/from canonical G -> R -> B order via shared pixel helpers; PNG
+conversion uses ffmpeg and verifies dimensions and losslessness.
+
+ADRs: C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004, C-ADR-0006,
+E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005.
 """
 
 import struct
@@ -63,17 +62,9 @@ def png_to_ppm(png_path: Path, ppm_path: Path) -> None:
 def parse_ppm(data: bytes) -> np.ndarray:
     """Parse binary PPM P6 8-bit RGB bytes into a canonical G -> R -> B buffer.
 
-    The header accepts whitespace and ``#`` comments between tokens, requires
-    magic ``P6``, positive dimensions and maxval ``255``, and requires exactly
-    one whitespace byte after maxval before the payload. The payload must have
-    exactly ``width * height * 3`` RGB bytes; truncated or extra bytes are
-    rejected.
-
-    Args:
-        data: Complete PPM file bytes.
-
-    Returns:
-        A ``(height, width, 3)`` ``uint8`` canonical G -> R -> B array.
+    Accepts whitespace/``#`` comments between header tokens, requires magic
+    ``P6``, positive dimensions, maxval ``255``, one whitespace terminator byte
+    and an exact ``width * height * 3`` byte RGB payload.
 
     Raises:
         TypeError: If ``data`` is not bytes.
@@ -118,19 +109,7 @@ def parse_ppm(data: bytes) -> np.ndarray:
 
 
 def serialize_ppm(image: np.ndarray) -> bytes:
-    """Serialize a canonical G -> R -> B buffer as canonical binary PPM P6 bytes.
-
-    Args:
-        image: ``(height, width, 3)`` canonical ``uint8`` G -> R -> B array.
-
-    Returns:
-        Canonical ``P6`` header plus exact RGB payload bytes.
-
-    Raises:
-        TypeError: If ``image`` is not a NumPy array.
-        ValueError: If the canonical buffer shape, channel count or dtype is
-            invalid.
-    """
+    """Serialize a canonical G -> R -> B buffer as canonical binary PPM P6 bytes."""
     rgb = canonical_to_rgb(image, bit_depth=DEFAULT_BIT_DEPTH)
     height = int(rgb.shape[0])
     width = int(rgb.shape[1])
@@ -151,15 +130,10 @@ def write_ppm(ppm_path: Path, image: np.ndarray) -> None:
 def ppm_to_png(ppm_path: Path, png_path: Path) -> None:
     """Convert a PPM file to PNG with ffmpeg and verify dimensions/losslessness.
 
-    Args:
-        ppm_path: Source binary PPM file.
-        png_path: Destination PNG file.
-
     Raises:
-        RuntimeError: If ffmpeg is unavailable, fails, or the conversion is not
+        RuntimeError: If ffmpeg is unavailable, fails, or conversion is not
             lossless.
-        ValueError: If the source PPM is invalid or the converted PNG
-            dimensions differ from the source.
+        ValueError: If the source PPM is invalid or PNG dimensions differ.
     """
     source = read_ppm(ppm_path)
     _run_ffmpeg_conversion(ppm_path, png_path, source_description="PPM", target_description="PNG")
@@ -182,15 +156,9 @@ def ppm_to_png(ppm_path: Path, png_path: Path) -> None:
 def read_image(image_path: Path) -> np.ndarray:
     """Read a ``.ppm`` or ``.png`` image into a canonical G -> R -> B buffer.
 
-    Args:
-        image_path: Source image path with ``.ppm`` or ``.png`` suffix.
-
-    Returns:
-        A ``(height, width, 3)`` ``uint8`` canonical G -> R -> B array.
-
     Raises:
-        ValueError: If the extension is unsupported, PNG/PPM metadata is
-            invalid or conversion dimensions disagree.
+        ValueError: If the extension is unsupported, metadata is invalid or
+            conversion dimensions disagree.
         RuntimeError: If the external PNG conversion command fails.
     """
     suffix = image_path.suffix.lower()
@@ -219,15 +187,9 @@ def read_image(image_path: Path) -> np.ndarray:
 def write_image(image_path: Path, image: np.ndarray) -> None:
     """Write a canonical G -> R -> B buffer as a ``.ppm`` or ``.png`` image.
 
-    Args:
-        image_path: Destination image path with ``.ppm`` or ``.png`` suffix.
-        image: ``(height, width, 3)`` canonical ``uint8`` G -> R -> B array.
-
     Raises:
-        ValueError: If the extension is unsupported or the canonical buffer is
-            invalid.
-        RuntimeError: If the external PNG conversion command fails or is not
-            lossless.
+        ValueError: If the extension is unsupported or the buffer is invalid.
+        RuntimeError: If the external PNG conversion fails or is not lossless.
     """
     suffix = image_path.suffix.lower()
     if suffix == ".ppm":

@@ -1,20 +1,9 @@
 """Pure adaptive context-conditioned Golomb-Rice entropy backend.
 
-Implements the pure ``EntropyBackend`` symbol-coder boundary of E-ADR-0004 and
-the adaptive Golomb-Rice benchmark baseline selected by E-ADR-0001 and
-E-ADR-0005 under the integer-only deterministic contract of C-ADR-0004 and the
-strict edge schema boundary of C-ADR-0007. The backend consumes mapped
-non-negative symbols and context IDs only; it never reads pixels, computes
-contexts or performs residual mapping. Component IDs and coder metadata follow
-the stable deterministic serialization rules of C-ADR-0003.
-
-Per context the encoder and decoder maintain ``A[ctx]`` and ``N[ctx]``
-initialized to ``1``. Before coding each symbol both sides derive ``k`` as the
-smallest integer in ``[0, 12]`` with ``(N << k) >= A``, write/read the unary
-quotient and ``k`` MSB-first remainder bits, and then update
-``A[ctx] += symbol``, ``N[ctx] += 1``, rescaling to ``max(1, A // 2)`` and
-``max(1, N // 2)`` when ``N[ctx] >= 64``. The bitstream is packed MSB-first
-with deterministic zero padding in the final byte.
+Implements the pure ``EntropyBackend`` boundary of E-ADR-0004 and the adaptive
+Golomb-Rice baseline of E-ADR-0001/E-ADR-0005. Consumes mapped non-negative
+symbols and context IDs only; never reads pixels, computes contexts or maps
+residuals.
 """
 
 import json
@@ -42,8 +31,7 @@ class GolombRiceBackend:
     """Adaptive context-conditioned Golomb-Rice backend.
 
     Satisfies the pure ``EntropyBackend`` protocol with stable wire IDs
-    ``golomb_rice`` and ``zigzag``. Encoder and decoder update per-context
-    ``A``/``N`` statistics in identical order; there is no bypass stream.
+    ``golomb_rice`` and ``zigzag``; there is no bypass stream.
     """
 
     backend_id: Final = GOLOMB_RICE_BACKEND_ID
@@ -61,13 +49,9 @@ class GolombRiceBackend:
     def start_encoder(self, context_count: int, alphabet_size: int) -> None:
         """Reset all state for a fresh encoding stream.
 
-        Args:
-            context_count: Positive number of per-context model states.
-            alphabet_size: Positive number of non-negative symbol values.
-
         Raises:
-            TypeError: If either argument is not an integer or is a boolean.
-            ValueError: If either count is not positive.
+            TypeError: If a count is not an integer or is a boolean.
+            ValueError: If a count is not positive.
         """
         context_total = _require_positive_integer(context_count, "context_count")
         symbol_total = _require_positive_integer(alphabet_size, "alphabet_size")
@@ -78,10 +62,6 @@ class GolombRiceBackend:
 
     def encode_symbol(self, symbol: int, context: int) -> None:
         """Encode one mapped symbol with the context's adaptive ``k``.
-
-        Args:
-            symbol: Non-negative mapped symbol in ``[0, alphabet_size - 1]``.
-            context: Context ID in ``[0, context_count - 1]``.
 
         Raises:
             RuntimeError: If no encoder stream is active.
@@ -124,24 +104,14 @@ class GolombRiceBackend:
         self._n[context] = n_value
 
     def encode_bypass(self, value: int, nbits: int) -> None:
-        """Reject bypass writes because Golomb-Rice has no bypass stream.
-
-        Raises:
-            NotImplementedError: Always, with the rejected call details.
-        """
+        """Reject bypass writes with ``NotImplementedError``; no bypass stream exists."""
         raise NotImplementedError(
             "Golomb-Rice backend has no bypass stream; "
             f"encode_bypass(value={value}, nbits={nbits}) is unsupported."
         )
 
     def finish(self) -> tuple[bytes, bytes]:
-        """Finalize the stream and return deterministic metadata and payload.
-
-        Returns:
-            A ``(coder_metadata, payload)`` tuple. Metadata is compact
-            sorted-key JSON carrying the schema version, backend ID, mapper ID,
-            context count and alphabet size; the payload is bit-packed MSB-first
-            with zero padding in the final byte.
+        """Finalize the stream and return deterministic ``(coder_metadata, payload)``.
 
         Raises:
             RuntimeError: If no encoder stream is active or it was already
@@ -156,11 +126,7 @@ class GolombRiceBackend:
         return metadata, payload
 
     def start_decoder(self, coder_metadata: bytes, payload: bytes) -> None:
-        """Reset decoder state and validate coder metadata and payload bytes.
-
-        Args:
-            coder_metadata: Metadata bytes produced by :meth:`finish`.
-            payload: Encoded payload bytes produced by :meth:`finish`.
+        """Reset decoder state and validate metadata and payload bytes.
 
         Raises:
             TypeError: If metadata or payload is not bytes.
@@ -178,9 +144,6 @@ class GolombRiceBackend:
 
     def decode_symbol(self, context: int) -> int:
         """Decode the next symbol with the context's adaptive ``k``.
-
-        Args:
-            context: Context ID in ``[0, context_count - 1]``.
 
         Returns:
             The decoded non-negative mapped symbol.
@@ -222,11 +185,7 @@ class GolombRiceBackend:
         return symbol
 
     def decode_bypass(self, nbits: int) -> int:
-        """Reject bypass reads because Golomb-Rice has no bypass stream.
-
-        Raises:
-            NotImplementedError: Always, with the rejected call details.
-        """
+        """Reject bypass reads with ``NotImplementedError``; no bypass stream exists."""
         raise NotImplementedError(
             "Golomb-Rice backend has no bypass stream; "
             f"decode_bypass(nbits={nbits}) is unsupported."
@@ -246,17 +205,7 @@ class GolombRiceBackend:
 
 
 def derive_k(a: int, n: int) -> int:
-    """Derive the clamped Golomb-Rice parameter from ``A`` and ``N``.
-
-    Returns the smallest integer ``k >= 0`` with ``(N << k) >= A``, clamped to
-    ``[0, MAX_K]`` using integer shifts only.
-
-    Args:
-        a: Positive running magnitude accumulator ``A``.
-        n: Positive running count accumulator ``N``.
-
-    Returns:
-        The deterministic Golomb-Rice parameter in ``[0, MAX_K]``.
+    """Derive the clamped Golomb-Rice parameter ``k`` from ``A`` and ``N``.
 
     Raises:
         TypeError: If ``a`` or ``n`` is not an integer or is a boolean.
