@@ -40,6 +40,11 @@ used throughout this specification:
 
 ## Shared component contracts
 
+External boundaries validate images, container headers and coder metadata;
+internal mapper, context, backend and facade methods trust validated buffers,
+cursors, ranges and stream state while keeping explicit integrity, alphabet and
+lifecycle checks.
+
 ### ResidualMapper
 
 A residual mapper is a deterministic invertible mapping between signed integer

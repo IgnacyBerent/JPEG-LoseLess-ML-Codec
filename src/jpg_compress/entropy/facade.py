@@ -2,18 +2,19 @@
 
 Implements the codec-boundary facade of C-ADR-0001/E-ADR-0004 with deterministic
 coder metadata per C-ADR-0003/C-ADR-0004 for the coders of E-ADR-0001/E-ADR-0005.
-Collaborators are constructor-injected and implement explicit trusted contracts
-of C-ADR-0007 for the codec hot path; no concrete construction, global state,
-model loading or container I/O.
+Collaborators are constructor-injected and implement the single canonical
+``ResidualMapper``, ``ContextModel`` and ``EntropyBackend`` protocols of
+C-ADR-0007; internal hot-path methods trust validated buffers, cursors, ranges
+and stream state. No concrete construction, global state, model loading or
+container I/O.
 """
 
 import base64
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from numbers import Integral
 from types import MappingProxyType
-from typing import Final, Protocol, cast
+from typing import Final, cast
 
 import numpy as np
 from pydantic import ValidationError
@@ -24,10 +25,10 @@ from jpg_compress.contracts import (
     format_validation_error,
 )
 from jpg_compress.entropy.base import (
+    ContextModel,
+    EntropyBackend,
     HybridTokenComponents,
-    TrustedContextModel,
-    TrustedEntropyBackend,
-    TrustedResidualMapper,
+    ResidualMapper,
 )
 from jpg_compress.entropy.context import (
     BIAS_RESCALE_THRESHOLD,
@@ -63,10 +64,6 @@ _MODE_FINISHED: Final = "finished"
 _MODE_DECODING: Final = "decoding"
 
 
-class _HybridTokenDecoder(Protocol):
-    def decode(self, token: int, sign: int = 0, mantissa: int = 0) -> int: ...
-
-
 @dataclass(frozen=True, slots=True)
 class _ParsedCoderMetadata:
     context_model_id: str
@@ -86,21 +83,21 @@ class EntropyCoderFacade:
 
     def __init__(
         self,
-        mapper: TrustedResidualMapper,
-        context_model: TrustedContextModel,
-        backend: TrustedEntropyBackend,
+        mapper: ResidualMapper,
+        context_model: ContextModel,
+        backend: EntropyBackend,
         *,
         bias_correction: bool | None = None,
     ) -> None:
-        """Bind and validate injected collaborators and bias configuration.
+        """Bind injected collaborators and validate graph configuration.
 
         ``bias_correction=None`` follows the context model's configured flag; an
         explicit value must match it.
 
         Raises:
             TypeError: If ``bias_correction`` is neither boolean nor ``None``.
-            ValueError: If component IDs are missing/unknown/incompatible or
-                the bias configuration contradicts the context model.
+            ValueError: If component IDs are unknown/incompatible or the bias
+                configuration contradicts the context model.
         """
         self._mapper = mapper
         self._context_model = context_model
@@ -120,11 +117,11 @@ class EntropyCoderFacade:
             mapper_id=self._mapper_id,
             bias_correction=self._bias_correction,
         )
-        self._context_at_trusted = context_model.context_at_trusted
-        self._mapper_encode = mapper.encode_trusted
-        self._mapper_decode = mapper.decode_trusted
-        self._encode_symbol = backend.encode_symbol_trusted
-        self._decode_symbol = backend.decode_symbol_trusted
+        self._context_at = context_model.context_at
+        self._mapper_encode = mapper.encode
+        self._mapper_decode = mapper.decode
+        self._encode_symbol = backend.encode_symbol
+        self._decode_symbol = backend.decode_symbol
 
     def begin_encoder(self) -> None:
         """Reset state and start a fresh encoder stream for one image."""
@@ -151,48 +148,16 @@ class EntropyCoderFacade:
 
         Raises:
             RuntimeError: If no encoder stream is active.
-            TypeError: If ``residual`` is not an integer or is a boolean.
-            ValueError: If ``residual``, the buffer/cursor, mapper output or
-                symbol range violates the contract.
-        """
-        if self._mode != _MODE_ENCODING:
-            raise RuntimeError("Entropy encoder is not active; call begin_encoder first.")
-        raw_residual = _require_integer(residual, "residual")
-        context = self._context_model.context_at(
-            reconstructed_image,
-            (channel, row, col),
-        )
-        adjusted = (
-            self._context_model.apply_bias(raw_residual, context)
-            if self._bias_correction
-            else raw_residual
-        )
-        self._encode_adjusted_public(adjusted, context)
-        if self._bias_correction:
-            self._context_model.update_bias(raw_residual, context)
-
-    def encode_residual_trusted(
-        self,
-        residual: int,
-        reconstructed_image: np.ndarray,
-        channel: int,
-        row: int,
-        col: int,
-    ) -> None:
-        """Encode one residual for codec-validated buffer and cursor inputs.
-
-        Raises:
-            RuntimeError: If no encoder stream is active.
             ValueError: If the mapped symbol or hybrid components violate the
                 contract.
         """
         if self._mode != _MODE_ENCODING:
             raise RuntimeError("Entropy encoder is not active; call begin_encoder first.")
-        context = self._context_at_trusted(reconstructed_image, (channel, row, col))
+        context = self._context_at(reconstructed_image, (channel, row, col))
         adjusted = (
             self._context_model.apply_bias(residual, context) if self._bias_correction else residual
         )
-        self._encode_adjusted_trusted(adjusted, context)
+        self._encode_adjusted(adjusted, context)
         if self._bias_correction:
             self._context_model.update_bias(residual, context)
 
@@ -259,66 +224,20 @@ class EntropyCoderFacade:
 
         Raises:
             RuntimeError: If no decoder stream is active.
-            ValueError: If the buffer, cursor, decoded symbol or residual
-                mapping violates the contract.
-        """
-        if self._mode != _MODE_DECODING:
-            raise RuntimeError("Entropy decoder is not active; call start_decoder first.")
-        context = self._context_model.context_at(
-            reconstructed_image,
-            (channel, row, col),
-        )
-        adjusted = self._decode_adjusted_public(context)
-        if self._bias_correction:
-            raw_residual = self._context_model.remove_bias(adjusted, context)
-            self._context_model.update_bias(raw_residual, context)
-            return raw_residual
-        return adjusted
-
-    def decode_residual_trusted(
-        self,
-        reconstructed_image: np.ndarray,
-        channel: int,
-        row: int,
-        col: int,
-    ) -> int:
-        """Decode the next residual for a codec-validated buffer and cursor.
-
-        Raises:
-            RuntimeError: If no decoder stream is active.
             ValueError: If decoded symbol or hybrid components violate the
                 contract.
         """
         if self._mode != _MODE_DECODING:
             raise RuntimeError("Entropy decoder is not active; call start_decoder first.")
-        context = self._context_at_trusted(reconstructed_image, (channel, row, col))
-        adjusted = self._decode_adjusted_trusted(context)
+        context = self._context_at(reconstructed_image, (channel, row, col))
+        adjusted = self._decode_adjusted(context)
         if self._bias_correction:
             raw_residual = self._context_model.remove_bias(adjusted, context)
             self._context_model.update_bias(raw_residual, context)
             return raw_residual
         return adjusted
 
-    def _encode_adjusted_public(self, adjusted_residual: int, context: int) -> None:
-        if self._mapper_id == ZIGZAG_MAPPER_ID:
-            symbol = _require_integer(self._mapper.encode(adjusted_residual), "symbol")
-            self._validate_symbol_for_backend(symbol)
-            self._backend.encode_symbol(symbol, context)
-            return
-        components = cast(HybridTokenComponents, self._mapper.encode(adjusted_residual))
-        token = _require_integer(components.token, "token")
-        self._validate_symbol_for_backend(token)
-        self._backend.encode_symbol(token, context)
-        if token == 0:
-            return
-        sign = _require_integer(components.sign, "sign")
-        mantissa = _require_integer(components.mantissa, "mantissa")
-        self._backend.encode_bypass(sign, 1)
-        mantissa_bits = token - 1
-        if mantissa_bits > 0:
-            self._backend.encode_bypass(mantissa, mantissa_bits)
-
-    def _encode_adjusted_trusted(self, adjusted_residual: int, context: int) -> None:
+    def _encode_adjusted(self, adjusted_residual: int, context: int) -> None:
         if self._mapper_id == ZIGZAG_MAPPER_ID:
             symbol = cast(int, self._mapper_encode(adjusted_residual))
             self._validate_symbol_for_backend(symbol)
@@ -349,22 +268,7 @@ class EntropyCoderFacade:
         if not 0 <= symbol < self._alphabet_size:
             raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
 
-    def _decode_adjusted_public(self, context: int) -> int:
-        if self._mapper_id == ZIGZAG_MAPPER_ID:
-            symbol = self._backend.decode_symbol(context)
-            return self._mapper.decode(symbol)
-        token = _require_integer(self._backend.decode_symbol(context), "token")
-        if not 0 <= token <= MAX_TOKEN:
-            raise ValueError(f"Hybrid token must be in [0, {MAX_TOKEN}]; got {token}.")
-        decoder = cast(_HybridTokenDecoder, self._mapper)
-        if token == 0:
-            return decoder.decode(0, 0, 0)
-        sign = self._backend.decode_bypass(1)
-        mantissa_bits = token - 1
-        mantissa = self._backend.decode_bypass(mantissa_bits) if mantissa_bits > 0 else 0
-        return decoder.decode(token, sign, mantissa)
-
-    def _decode_adjusted_trusted(self, context: int) -> int:
+    def _decode_adjusted(self, context: int) -> int:
         if self._mapper_id == ZIGZAG_MAPPER_ID:
             symbol = self._decode_symbol(context)
             return self._mapper_decode(symbol)
@@ -419,28 +323,16 @@ class EntropyCoderFacade:
             )
 
 
-def _validate_mapper_id(mapper: TrustedResidualMapper) -> str:
-    try:
-        raw_mapper_id = mapper.mapper_id
-    except AttributeError:
-        raise ValueError(
-            "Residual mapper is missing stable wire ID attribute 'mapper_id'."
-        ) from None
-    mapper_id = _require_wire_id(raw_mapper_id, "mapper_id", "Residual mapper")
+def _validate_mapper_id(mapper: ResidualMapper) -> str:
+    mapper_id = mapper.mapper_id
     if mapper_id not in SUPPORTED_MAPPER_IDS:
         known = ", ".join(SUPPORTED_MAPPER_IDS)
         raise ValueError(f"Unknown residual mapper ID {mapper_id!r}; known mapper IDs: {known}.")
     return mapper_id
 
 
-def _validate_context_model_id(context_model: TrustedContextModel) -> str:
-    try:
-        raw_context_model_id = context_model.context_model_id
-    except AttributeError:
-        raise ValueError(
-            "Context model is missing stable wire ID attribute 'context_model_id'."
-        ) from None
-    context_model_id = _require_wire_id(raw_context_model_id, "context_model_id", "Context model")
+def _validate_context_model_id(context_model: ContextModel) -> str:
+    context_model_id = context_model.context_model_id
     if context_model_id not in SUPPORTED_CONTEXT_MODEL_IDS:
         known = ", ".join(SUPPORTED_CONTEXT_MODEL_IDS)
         raise ValueError(
@@ -449,21 +341,9 @@ def _validate_context_model_id(context_model: TrustedContextModel) -> str:
     return context_model_id
 
 
-def _validate_backend(backend: TrustedEntropyBackend) -> tuple[str, str]:
-    try:
-        raw_backend_id = backend.backend_id
-    except AttributeError:
-        raise ValueError(
-            "Entropy backend is missing stable wire ID attribute 'backend_id'."
-        ) from None
-    try:
-        raw_mapper_id = backend.mapper_id
-    except AttributeError:
-        raise ValueError(
-            "Entropy backend is missing stable wire ID attribute 'mapper_id'."
-        ) from None
-    backend_id = _require_wire_id(raw_backend_id, "backend_id", "Entropy backend")
-    mapper_id = _require_wire_id(raw_mapper_id, "mapper_id", "Entropy backend")
+def _validate_backend(backend: EntropyBackend) -> tuple[str, str]:
+    backend_id = backend.backend_id
+    mapper_id = backend.mapper_id
     if backend_id not in SUPPORTED_BACKEND_IDS:
         known = ", ".join(SUPPORTED_BACKEND_IDS)
         raise ValueError(f"Unknown entropy backend ID {backend_id!r}; known backend IDs: {known}.")
@@ -490,43 +370,23 @@ def _validate_compatibility(mapper_id: str, backend_id: str, backend_mapper_id: 
         )
 
 
-def _require_wire_id(value: object, attribute: str, label: str) -> str:
-    if not isinstance(value, str) or not value:
-        raise ValueError(
-            f"{label} {attribute} must be a non-empty stable wire ID string; got {value!r}."
-        )
-    return value
-
-
-def _read_context_count(context_model: TrustedContextModel) -> int:
-    try:
-        value = context_model.context_count
-    except AttributeError:
-        raise ValueError("Context model is missing positive integer context_count.") from None
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise ValueError(  # noqa: TRY004 - invalid injected component is a value error
-            f"Context model context_count must be a positive integer; got {value!r}."
-        )
-    count = int(value)
+def _read_context_count(context_model: ContextModel) -> int:
+    count = context_model.context_count
     if count < 1:
         raise ValueError(f"Context model context_count must be positive; got {count}.")
-    return count
+    return int(count)
 
 
 def _resolve_bias_correction(
     *,
     bias_correction: bool | None,
-    context_model: TrustedContextModel,
+    context_model: ContextModel,
 ) -> bool:
-    if bias_correction is not None and not isinstance(bias_correction, bool):
+    if bias_correction is not None and type(bias_correction) is not bool:
         raise TypeError(
             f"bias_correction must be a boolean or None; got {type(bias_correction).__name__}."
         )
     model_flag = context_model.bias_correction_enabled
-    if not isinstance(model_flag, bool):
-        raise ValueError(  # noqa: TRY004 - preserve invalid injected component value error
-            f"Context model bias_correction_enabled must be a boolean; got {model_flag!r}."
-        )
     if bias_correction is None:
         return model_flag
     if bias_correction != model_flag:
@@ -543,12 +403,6 @@ def _encoder_alphabet_size(*, mapper_id: str, bias_correction: bool) -> int:
         # need a wider deterministic alphabet than the raw residual range.
         return 2 * (2 * MAX_RESIDUAL) + 1
     return MAPPER_ALPHABET_SIZES[mapper_id]
-
-
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)
 
 
 def _parse_coder_metadata(coder_metadata: bytes) -> _ParsedCoderMetadata:

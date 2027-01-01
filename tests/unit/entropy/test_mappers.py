@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from typing import cast
 
 import pytest
 
@@ -105,17 +104,10 @@ def test_hybrid_token_golden_and_full_range_roundtrip_passes(
         assert mapper.mantissa(value) == encoded.mantissa
 
 
-def test_mapper_non_integer_and_range_validations_fail() -> None:
+def test_mapper_range_and_decode_integrity_validations_fail() -> None:
     zigzag = ZigzagMapper()
     with pytest.raises(ValueError, match="must be non-negative"):
         zigzag.decode(-1)
-    for operation, name in (
-        (zigzag.encode, "residual"),
-        (zigzag.decode, "symbol"),
-    ):
-        for value in (True, 1.5, "1", None):
-            with pytest.raises(TypeError, match=f"{name} must be an integer"):
-                operation(cast(int, value))
 
     hybrid = HybridTokenMapper()
     hybrid_operations: tuple[Callable[[int], object], ...] = (
@@ -128,20 +120,6 @@ def test_mapper_non_integer_and_range_validations_fail() -> None:
         for residual in (MIN_RESIDUAL - 1, MAX_RESIDUAL + 1):
             with pytest.raises(ValueError, match=r"residual must be in \[-255, 255\]"):
                 hybrid_operation(residual)
-    for value in (True, 1.5, "1", None):
-        with pytest.raises(TypeError, match="residual must be an integer"):
-            hybrid.encode(cast(int, value))
-        for token, sign, mantissa in (
-            (value, 0, 0),
-            (1, value, 0),
-            (1, 0, value),
-        ):
-            with pytest.raises(TypeError, match="must be an integer"):
-                hybrid.decode(
-                    cast(int, token),
-                    cast(int, sign),
-                    cast(int, mantissa),
-                )
 
     # invalid component contracts
     mapper = HybridTokenMapper()

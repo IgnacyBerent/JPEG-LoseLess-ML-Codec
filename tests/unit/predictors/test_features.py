@@ -1,5 +1,3 @@
-from typing import cast
-
 import numpy as np
 import pytest
 
@@ -33,7 +31,6 @@ from jpg_compress.utils.pixels import (
 from tests.factories import (
     DEFAULT_SEED,
     build_causal_buffer,
-    build_image,
     build_sample_image,
     mutate_non_causal,
 )
@@ -137,19 +134,3 @@ def test_feature_and_target_planes_match_streaming_and_ignore_non_causal_values_
         assert extract_features(mutated, cursor) == expected_features
         assert predict_pixel(mutated, cursor) == expected_prediction
         assert int(predict_channel(mutated, channel)[row, col]) == expected_prediction
-
-
-def test_feature_contract_rejects_invalid_channels_and_inputs_fails() -> None:
-    for channel in (-1, 3):
-        with pytest.raises(ValueError, match=r"Channel index must be in \[0, 3\)"):
-            feature_names(channel)
-        with pytest.raises(ValueError, match=r"Channel index must be in \[0, 3\)"):
-            extract_feature_plane(build_image(height=2, width=2, seed=DEFAULT_SEED), channel)
-    buffer = build_image(height=2, width=2, seed=DEFAULT_SEED)
-    for malformed, cursor, bit_depth, error, message in (
-        ([[[0, 0, 0]]], (CHANNEL_G, 0, 0), 8, TypeError, r"must be a numpy\.ndarray"),
-        (buffer, (CHANNEL_G, 2, 0), 8, ValueError, r"outside a 2x2 image"),
-        (buffer, (CHANNEL_G, 0, 0), 16, ValueError, r"Unsupported bit depth: 16"),
-    ):
-        with pytest.raises(error, match=message):
-            extract_features(cast(np.ndarray, malformed), cursor, bit_depth=bit_depth)

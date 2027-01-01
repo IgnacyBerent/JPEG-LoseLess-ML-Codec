@@ -227,5 +227,6 @@ integer features and signed 64-bit (`int64`) feature arrays.
   in-sample constraints and use per-channel bundles per
   [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md).
 - **Interface:** predictor is injected into codec per
-  [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md); quantized
-  deterministic inference follows the rules above.
+  [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md) using the single
+  canonical `Predictor` protocol with trusted hot-path semantics after boundary
+  validation; quantized deterministic inference follows the rules above.

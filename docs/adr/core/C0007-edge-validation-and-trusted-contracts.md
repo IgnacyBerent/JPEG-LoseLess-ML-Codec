@@ -24,10 +24,14 @@ edges, then pass trusted immutable contracts inward:
   strings. Internal immutable value objects hold typed enum fields and trusted
   data without validation or normalization; boundary and factory paths perform
   wire-string-to-enum conversion and path normalization once on entry.
-- **Trusted protocols.** Codec and entropy internals accept explicit trusted
-  protocols for boundary-validated inputs. Public-only collaborators keep
-  validation in their public methods and are adapted explicitly at composition
-  boundaries rather than probed or revalidated per pixel.
+- **Single canonical protocols.** Codec and entropy internals accept the single
+  canonical `Predictor`, `EntropyCoder`, `ResidualMapper`, `ContextModel` and
+  `EntropyBackend` protocols with trusted hot-path semantics. Real boundaries
+  validate images, requests, container headers and coder metadata once;
+  internal component methods trust validated buffers, cursors, ranges and
+  stream state. There are no duplicate public/trusted contracts or adapters;
+  composition wires concrete components directly, and structural offset/shape
+  helpers are trusted inside boundaries.
 - **Single ownership.** Container headers validate once on read or before write;
   images validate once at the codec boundary into reusable trusted metadata;
   domain modules translate schema failures to domain exceptions and the CLI
@@ -52,8 +56,9 @@ edges, then pass trusted immutable contracts inward:
   JSON, while explicit integrity and numeric checks stay visible locally.
 - Error wording may change, but APIs keep domain exceptions, CLI failures stay
   user-facing request errors, and container/bitstream bytes are unchanged.
-- Trusted protocols avoid repeated per-pixel validation without third-party
-  validation in performance-critical loops.
+- Single canonical protocols avoid repeated per-pixel validation and duplicate
+  public/trusted method paths without third-party validation in
+  performance-critical loops.
 
 ## References
 

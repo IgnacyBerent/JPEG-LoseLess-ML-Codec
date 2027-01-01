@@ -11,12 +11,11 @@ from typing import Final
 import numpy as np
 
 from jpg_compress.predictors.loco_i import (
-    _med_predict_trusted,
+    _clamp_med_prediction,
     predict_channel,
     predict_pixel,
 )
 from jpg_compress.utils.pixels import (
-    CHANNEL_COUNT,
     DEFAULT_BIT_DEPTH,
     STANDARD_OFFSETS,
     CausalOffset,
@@ -62,11 +61,7 @@ def feature_names(channel: int) -> tuple[str, ...]:
     """Return the ordered feature names for one channel.
 
     Previous-channel features exist only for already-decoded earlier channels.
-
-    Raises:
-        ValueError: If ``channel`` is not a valid channel index.
     """
-    _validate_channel(channel)
     # Channel 0 has no slot, R gets prev_g, B gets prev_g followed by prev_r.
     return (*BASE_FEATURE_NAMES, *PREVIOUS_CHANNEL_FEATURE_NAMES[:channel])
 
@@ -102,7 +97,7 @@ def _features_from_spatial(
     gradient_w = north_west - left
     activity = abs(gradient_ne) + abs(gradient_nw) + abs(gradient_w)
     variance = _integer_variance(spatial)
-    med_value = _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+    med_value = _clamp_med_prediction(left, north, north_west, (1 << bit_depth) - 1)
     previous = tuple(int(buffer[row, col, previous_channel]) for previous_channel in range(channel))
     return (
         left,
@@ -133,7 +128,6 @@ def extract_feature_plane(
     ``(height, width, len(feature_names(channel)))`` and matches
     :func:`extract_features` pixel for pixel.
     """
-    _validate_channel(channel)
     offsets: tuple[CausalOffset, ...] = (
         *STANDARD_OFFSETS,
         *_previous_channel_offsets(channel),
@@ -182,15 +176,9 @@ def extract_target_plane(
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
     """Compute every shared MED-residual target in one channel plane."""
-    _validate_channel(channel)
     predictions = predict_channel(buffer, channel, bit_depth=bit_depth)
     actual = np.asarray(buffer[..., channel], dtype=np.int64)
     return np.asarray(actual - predictions, dtype=np.int64)
-
-
-def _validate_channel(channel: int) -> None:
-    if not 0 <= channel < CHANNEL_COUNT:
-        raise ValueError(f"Channel index must be in [0, {CHANNEL_COUNT}); got {channel}.")
 
 
 def _previous_channel_offsets(channel: int) -> tuple[CausalOffset, ...]:

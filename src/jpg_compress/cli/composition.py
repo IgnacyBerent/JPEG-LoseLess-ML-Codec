@@ -10,7 +10,7 @@ codec boundary.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast
+from typing import TYPE_CHECKING, Final
 
 import numpy as np
 
@@ -20,12 +20,12 @@ from jpg_compress.contracts import (
     EntropyBackendIdType,
     PredictorIdType,
 )
-from jpg_compress.entropy.base import TrustedEntropyCoder
+from jpg_compress.entropy.base import EntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
-from jpg_compress.predictors.base import TrustedPredictor
+from jpg_compress.predictors.base import Predictor
 from jpg_compress.predictors.registry import (
     LOCO_I_ID,
     get_predictor_descriptor,
@@ -415,14 +415,14 @@ def _load_model_bundle(_selection: SelectionKey) -> object | None:
     return None
 
 
-def _build_predictor(predictor_id: str, bundle: object | None) -> TrustedPredictor:
+def _build_predictor(predictor_id: str, bundle: object | None) -> Predictor:
     predictor = get_predictor_factory(predictor_id)(bundle=bundle)
     if predictor.predictor_id != predictor_id:
         raise ValueError(
             f"Resolved predictor ID {predictor.predictor_id!r} does not match "
             f"requested predictor ID {str(predictor_id)!r}."
         )
-    return cast(TrustedPredictor, predictor)
+    return predictor
 
 
 def _build_context_model(context_model_id: str) -> ContextModel:
@@ -437,7 +437,7 @@ def _build_context_model(context_model_id: str) -> ContextModel:
     return ContextModel(bias_correction=False)
 
 
-def _build_entropy(entropy_id: str, context_model: ContextModel) -> TrustedEntropyCoder:
+def _build_entropy(entropy_id: str, context_model: ContextModel) -> EntropyCoder:
     if entropy_id not in WIRED_ENTROPY_IDS:
         wired = ", ".join(WIRED_ENTROPY_IDS)
         raise ValueError(

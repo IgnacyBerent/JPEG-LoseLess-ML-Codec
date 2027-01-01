@@ -9,8 +9,6 @@ import pytest
 from pytest_mock import MockerFixture
 
 from jpg_compress.codecs.codec import Codec, EncodedPayload
-from jpg_compress.entropy import PublicEntropyCoderAdapter, TrustedEntropyCoder
-from jpg_compress.predictors import PublicPredictorAdapter, TrustedPredictor
 from jpg_compress.utils.pixels import Cursor, iter_traversal
 from tests.factories import DEFAULT_SEED, build_image
 
@@ -120,20 +118,6 @@ class _StubEntropy:
         return residual
 
 
-class _ChannelStubPredictor(_StubPredictor):
-    def predict_channel(
-        self,
-        buffer: np.ndarray,
-        channel: int,
-        *,
-        bit_depth: int = 8,
-    ) -> np.ndarray:
-        assert channel == 0
-        assert bit_depth == 8
-        self._events.append("predict_channel")
-        return np.full(buffer.shape[:2], self._prediction, dtype=np.int64)
-
-
 def _expected_buffer_snapshots(image: np.ndarray, cursors: list[Cursor]) -> list[np.ndarray]:
     current = np.zeros_like(image)
     snapshots: list[np.ndarray] = []
@@ -149,11 +133,7 @@ def _codec(
     *,
     bit_depth: int = 8,
 ) -> Codec:
-    return Codec(
-        PublicPredictorAdapter(predictor),
-        PublicEntropyCoderAdapter(entropy),
-        bit_depth=bit_depth,
-    )
+    return Codec(predictor, entropy, bit_depth=bit_depth)
 
 
 def test_encode_decode_traverse_causally_and_roundtrip_with_injected_stubs_passes() -> None:
@@ -418,50 +398,6 @@ def test_codec_recovers_after_failed_encode_and_decode_streams_passes() -> None:
         decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
     decoded = decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
     np.testing.assert_array_equal(decoded, image)
-
-
-def test_explicit_public_adapters_delegate_to_validated_public_methods_passes() -> None:
-    buffer = np.zeros((1, 1, 3), dtype=np.uint8)
-    cursor: Cursor = (0, 0, 0)
-    predictor_events: list[str] = []
-    predictor = _ChannelStubPredictor(13, events=predictor_events)
-    adapted_predictor = PublicPredictorAdapter(predictor)
-    assert isinstance(adapted_predictor, TrustedPredictor)
-    assert adapted_predictor.predictor_id == "stub"
-    assert adapted_predictor.predict(buffer, cursor) == 13
-    assert adapted_predictor.predict_trusted(buffer, cursor) == 13
-    np.testing.assert_array_equal(adapted_predictor.predict_channel(buffer, 0), np.full((1, 1), 13))
-    assert [called_cursor for called_cursor, _ in predictor.predict_calls] == [cursor, cursor]
-    assert predictor_events == ["predict", "predict", "predict_channel"]
-
-    entropy_events: list[str] = []
-    entropy = _StubEntropy(decode_residuals=[5, -2], events=entropy_events)
-    adapted_entropy = PublicEntropyCoderAdapter(entropy)
-    assert isinstance(adapted_entropy, TrustedEntropyCoder)
-    adapted_entropy.begin_encoder()
-    adapted_entropy.encode_residual(1, buffer, 0, 0, 0)
-    adapted_entropy.encode_residual_trusted(2, buffer, 0, 0, 0)
-    assert adapted_entropy.finish() == b"payload"
-    assert adapted_entropy.export_coder_metadata() == b"coder-metadata"
-    adapted_entropy.start_decoder(b"payload", b"coder-metadata")
-    assert adapted_entropy.decode_residual(buffer, 0, 0, 0) == 5
-    assert adapted_entropy.decode_residual_trusted(buffer, 0, 0, 0) == -2
-    assert entropy.encoded_residuals == [1, 2]
-    assert [called_cursor for _, called_cursor, _ in entropy.encode_calls] == [cursor, cursor]
-    assert [called_cursor for _, called_cursor, _ in entropy.decode_calls] == [cursor, cursor]
-    assert entropy.start_decoder_calls == [(b"payload", b"coder-metadata")]
-    assert entropy.finished
-    assert entropy.metadata_exported
-    assert entropy_events == [
-        "begin_encoder",
-        "encode_residual",
-        "encode_residual",
-        "finish",
-        "export_coder_metadata",
-        "start_decoder",
-        "decode_residual",
-        "decode_residual",
-    ]
 
 
 def test_codec_with_injected_stubs_performs_no_io_or_concrete_construction_passes(

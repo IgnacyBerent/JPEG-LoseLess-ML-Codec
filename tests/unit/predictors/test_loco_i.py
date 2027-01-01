@@ -1,6 +1,3 @@
-from collections.abc import Callable
-from typing import cast
-
 import numpy as np
 import pytest
 
@@ -67,7 +64,7 @@ def test_med_offsets_and_med_predict_golden_passes(
     assert not isinstance(prediction, bool)
 
 
-def test_residual_wrapper_and_trusted_prediction_clamping_passes() -> None:
+def test_residual_wrapper_and_prediction_clamping_passes() -> None:
     assert residual(200, 120) == 80
     assert residual(10, 30) == -20
     assert residual(0, 0) == 0
@@ -81,8 +78,8 @@ def test_residual_wrapper_and_trusted_prediction_clamping_passes() -> None:
     low[0, 1, CHANNEL_G] = 0
     low[1, 0, CHANNEL_G] = 0
     predictor = LocoIPredictor()
-    assert predictor.predict_trusted(high, (CHANNEL_G, 1, 1)) == 255
-    assert predictor.predict_trusted(low, (CHANNEL_G, 1, 1)) == 0
+    assert predictor.predict(high, (CHANNEL_G, 1, 1)) == 255
+    assert predictor.predict(low, (CHANNEL_G, 1, 1)) == 0
 
     tiny = build_image(height=1, width=1, seed=DEFAULT_SEED)
     fallback = boundary_fallback(DEFAULT_BIT_DEPTH)
@@ -114,24 +111,6 @@ def test_predict_pixel_and_batch_match_streaming_over_boundary_shapes_passes(
             assert 0 <= prediction <= 255
             assert int(plane[row, col]) == prediction
     np.testing.assert_array_equal(buffer, before)
-
-
-@pytest.mark.parametrize(
-    "operation",
-    [predict_pixel, LocoIPredictor().predict],
-    ids=["predict-pixel", "loco-i-predictor-predict"],
-)
-def test_public_predictor_entry_points_reject_malformed_inputs_fails(
-    operation: Callable[..., int],
-) -> None:
-    buffer = build_image(height=2, width=2, seed=DEFAULT_SEED)
-    for malformed, cursor, bit_depth, error, message in (
-        ([[[0, 0, 0]]], (CHANNEL_G, 0, 0), 8, TypeError, r"must be a numpy\.ndarray"),
-        (buffer, (CHANNEL_G, 2, 0), 8, ValueError, r"outside a 2x2 image"),
-        (buffer, (CHANNEL_G, 0, 0), 16, ValueError, r"Unsupported bit depth: 16"),
-    ):
-        with pytest.raises(error, match=message):
-            operation(cast(np.ndarray, malformed), cursor, bit_depth=bit_depth)
 
 
 def test_predictions_ignore_current_future_and_later_channel_values_passes() -> None:

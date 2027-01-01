@@ -2,9 +2,8 @@
 
 Implements the classical median-edge predictor under stable ID ``loco_i`` with
 no model bundle (C-ADR-0002, C-ADR-0004, C-ADR-0007, P-ADR-0001, P-ADR-0006).
-Neighbors and
-boundaries come from the shared causal helper in ``jpg_compress.utils.pixels``;
-final predictions use the shared clamp helper.
+Neighbors and boundaries come from the shared causal helper in
+``jpg_compress.utils.pixels``; final predictions use the shared clamp helper.
 """
 
 from typing import Final
@@ -21,10 +20,8 @@ from jpg_compress.utils.pixels import (
     NORTH_WEST,
     Cursor,
     SpatialOffset,
-    extract_causal_neighborhood,
     extract_causal_plane,
-    extract_causal_quad_trusted,
-    validate_bit_depth,
+    extract_causal_quad,
 )
 
 PREDICTOR_ID: Final = LOCO_I_ID
@@ -41,8 +38,9 @@ MED_OFFSETS: Final[tuple[SpatialOffset, ...]] = (
 class LocoIPredictor:
     """Concrete MED/LOCO-I predictor implementing the codec protocol.
 
-    Satisfies the injected ``Predictor`` and ``TrustedPredictor`` protocols
-    under stable wire ID ``loco_i`` and requires no model bundle.
+    Satisfies the injected ``Predictor`` protocol under stable wire ID
+    ``loco_i`` and requires no model bundle. Methods trust canonical buffers,
+    cursors and bit depths validated at real boundaries.
     """
 
     predictor_id: Final = PREDICTOR_ID
@@ -61,16 +59,6 @@ class LocoIPredictor:
         """
         return predict_pixel(buffer, cursor, bit_depth=bit_depth)
 
-    def predict_trusted(
-        self,
-        buffer: np.ndarray,
-        cursor: Cursor,
-        *,
-        bit_depth: int = DEFAULT_BIT_DEPTH,
-    ) -> int:
-        """Predict for codec-validated inputs without revalidation."""
-        return _predict_pixel_trusted(buffer, cursor, bit_depth=bit_depth)
-
     def predict_channel(
         self,
         buffer: np.ndarray,
@@ -79,7 +67,7 @@ class LocoIPredictor:
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> np.ndarray:
         """Predict one channel plane in batch (matches :meth:`predict` per position)."""
-        return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
+        return predict_channel(buffer, channel, bit_depth=bit_depth)
 
 
 def create_loco_i_predictor(*, bundle: object | None = None) -> LocoIPredictor:
@@ -112,7 +100,6 @@ def med_predict(
     Applies the MED rule to ``left``, ``north`` and ``north_west`` and clamps
     per C-ADR-0004.
     """
-    validate_bit_depth(bit_depth)
     prediction = _med_value(left, north, north_west)
     return finalize_prediction(prediction, bit_depth=bit_depth)
 
@@ -124,14 +111,17 @@ def predict_pixel(
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> int:
     """Predict one subpixel at ``cursor`` using only causal neighbors."""
-    neighbors = extract_causal_neighborhood(
+    channel, row, col = cursor
+    # Midpoint fallback shared with the causal pixel helper.
+    fallback = 1 << (bit_depth - 1)
+    left, north, north_west, _north_east = extract_causal_quad(
         buffer,
-        cursor,
-        MED_OFFSETS,
-        bit_depth=bit_depth,
+        channel,
+        row,
+        col,
+        fallback=fallback,
     )
-    left, north, north_west, _north_east = neighbors
-    return _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+    return _clamp_med_prediction(left, north, north_west, (1 << bit_depth) - 1)
 
 
 def predict_channel(
@@ -141,29 +131,19 @@ def predict_channel(
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> np.ndarray:
     """Predict one channel plane in batch (matches :func:`predict_pixel` per position)."""
-    return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
-
-
-def _predict_pixel_trusted(
-    buffer: np.ndarray,
-    cursor: Cursor,
-    *,
-    bit_depth: int,
-) -> int:
-    channel, row, col = cursor
-    # Midpoint fallback shared with the causal pixel helper.
-    fallback = 1 << (bit_depth - 1)
-    left, north, north_west, _north_east = extract_causal_quad_trusted(
+    neighbors = extract_causal_plane(
         buffer,
         channel,
-        row,
-        col,
-        fallback=fallback,
+        MED_OFFSETS,
+        bit_depth=bit_depth,
     )
-    return _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+    left = neighbors[..., 0]
+    north = neighbors[..., 1]
+    north_west = neighbors[..., 2]
+    return _med_plane(left, north, north_west, bit_depth=bit_depth)
 
 
-def _med_predict_trusted(
+def _clamp_med_prediction(
     left: int,
     north: int,
     north_west: int,
@@ -185,24 +165,6 @@ def _med_value(left: int, north: int, north_west: int) -> int:
     if north_west <= min_ab:
         return max_ab
     return left + north - north_west
-
-
-def _predict_channel_plane(
-    buffer: np.ndarray,
-    channel: int,
-    *,
-    bit_depth: int,
-) -> np.ndarray:
-    neighbors = extract_causal_plane(
-        buffer,
-        channel,
-        MED_OFFSETS,
-        bit_depth=bit_depth,
-    )
-    left = neighbors[..., 0]
-    north = neighbors[..., 1]
-    north_west = neighbors[..., 2]
-    return _med_plane(left, north, north_west, bit_depth=bit_depth)
 
 
 def _med_plane(

@@ -5,7 +5,6 @@ backends of E-ADR-0001 under C-ADR-0004. Mappers are pure and stateless: no
 I/O, statistical state, pixel buffers or contexts.
 """
 
-from numbers import Integral
 from typing import Final, NamedTuple
 
 ZIGZAG_MAPPER_ID: Final = "zigzag"
@@ -38,28 +37,19 @@ class HybridToken(NamedTuple):
 class ZigzagMapper:
     """Stateless zigzag residual mapper with stable ID ``zigzag``.
 
-    Public methods reject non-integer or boolean inputs with ``TypeError``;
-    :meth:`decode` rejects negative symbols with ``ValueError``.
+    Methods trust integer algorithm values; :meth:`decode` still rejects
+    negative symbols as an integrity check.
     """
 
     mapper_id: Final = ZIGZAG_MAPPER_ID
 
     def encode(self, residual: int) -> int:
         """Map a signed residual to a non-negative zigzag integer."""
-        value = _require_integer(residual, "residual")
-        return _zigzag_encode(value)
-
-    def encode_trusted(self, residual: int) -> int:
-        """Map a codec-validated signed residual to a zigzag integer."""
         return _zigzag_encode(residual)
 
-    def decode(self, symbol: int) -> int:
+    def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
         """Recover the signed residual from a zigzag integer."""
-        value = _require_integer(symbol, "symbol")
-        return _checked_zigzag_decode(value)
-
-    def decode_trusted(self, symbol: int, *_components: int) -> int:
-        """Recover a signed residual from a codec-validated zigzag symbol."""
+        _ = sign, mantissa
         return _checked_zigzag_decode(symbol)
 
 
@@ -67,8 +57,8 @@ class HybridTokenMapper:
     """Stateless hybrid token/sign/mantissa mapper with stable ID ``hybrid_token``.
 
     Supports residuals in ``[-255, 255]`` (tokens ``0..8``, alphabet size 9)
-    per E-ADR-0004. Public methods reject non-integer or boolean values with
-    ``TypeError`` and out-of-range residuals or components with ``ValueError``.
+    per E-ADR-0004. Methods trust integer algorithm values; residual range and
+    decode component integrity checks remain explicit.
     """
 
     mapper_id: Final = HYBRID_TOKEN_MAPPER_ID
@@ -89,15 +79,6 @@ class HybridTokenMapper:
 
     def encode(self, residual: int) -> HybridToken:
         """Encode a signed residual into token, sign and mantissa components."""
-        value = _require_integer(residual, "residual")
-        if not MIN_RESIDUAL <= value <= MAX_RESIDUAL:
-            raise ValueError(
-                f"Hybrid token residual must be in [{MIN_RESIDUAL}, {MAX_RESIDUAL}]; got {value}."
-            )
-        return _hybrid_token(value)
-
-    def encode_trusted(self, residual: int) -> HybridToken:
-        """Map a codec-validated residual into token, sign and mantissa components."""
         if not MIN_RESIDUAL <= residual <= MAX_RESIDUAL:
             raise ValueError(
                 f"Hybrid token residual must be in [{MIN_RESIDUAL}, {MAX_RESIDUAL}]; "
@@ -110,13 +91,6 @@ class HybridTokenMapper:
 
         A zero token requires ``sign == 0`` and ``mantissa == 0``.
         """
-        token_value = _require_integer(token, "token")
-        sign_value = _require_integer(sign, "sign")
-        mantissa_value = _require_integer(mantissa, "mantissa")
-        return _checked_hybrid_decode(token_value, sign_value, mantissa_value)
-
-    def decode_trusted(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
-        """Restore a signed residual from trusted token, sign and mantissa components."""
         return _checked_hybrid_decode(token, sign, mantissa)
 
 
@@ -179,9 +153,3 @@ def _hybrid_decode(token: int, sign: int, mantissa: int) -> int:
     # Restore the implicit leading 1 bit above the mantissa.
     magnitude = (1 << mantissa_bits) + mantissa
     return -magnitude if sign == 1 else magnitude
-
-
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)

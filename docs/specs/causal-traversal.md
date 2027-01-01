@@ -172,6 +172,9 @@ of the declared bit depth.
 ## Shared extraction and parallel traversal
 
 - Encoder and decoder share the same causal-neighborhood extraction helper.
+  Canonical buffers and bit depths validate at real boundaries; internal
+  extraction helpers trust those validated inputs while preserving fallback and
+  causal order.
 - One shared causal-neighborhood extraction utility is used across predictors
   and context models; tests must fail if any feature accesses future pixels or
   channels.

@@ -20,16 +20,16 @@ also previously reached back into CLI composition for file workflows.
   edge.
 - **Per-run session.** One composition session is owned by each CLI command,
   file workflow or benchmark run; no module-level mutable/global cache exists.
-  Preparation verifies stable IDs, protocols, bit depth and entropy
-  compatibility once, then caches the codec by key; header preparation derives
-  the key from a validated header. Model-reference/root fields belong to the key
-  so bundle loading/caching can plug in without duplicate loading.
+  Preparation verifies stable IDs, bit depth and entropy compatibility once,
+  then caches the codec by key; header preparation derives the key from a
+  validated header. Model-reference/root fields belong to the key so bundle
+  loading/caching can plug in without duplicate loading.
 - **Sequential reuse.** A prepared codec graph is built once and reused
   sequentially across streams. Each encode/decode enters a fresh stream that
   resets entropy/context state via stream entry points; a non-blocking guard
   rejects concurrent or reentrant use, and predictors stay stateless. Prepared
-  collaborators use trusted protocols, with public-only components adapted at
-  composition boundaries.
+  collaborators implement the single canonical protocols with trusted hot-path
+  semantics and are wired directly by composition without adapters.
 - **Single validation ownership.** Images validate at the codec boundary;
   containers/headers/model references validate in the format layer; composition
   does not duplicate header checks and rejects selection model arguments for
