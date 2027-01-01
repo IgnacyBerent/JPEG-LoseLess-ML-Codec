@@ -82,6 +82,7 @@ def quantize_rational_q(
     _validate_q_format(fractional_bits, bits)
     if denominator <= 0:
         raise ValueError(f"Denominator must be positive; got {denominator}.")
+    # Left shift scales the ratio by 2**fractional_bits into Q-format.
     scaled = numerator << fractional_bits
     quantized = round_div(scaled, denominator)
     minimum, maximum = _signed_bounds(bits)
@@ -100,6 +101,7 @@ def round_div(numerator: int, denominator: int) -> int:
     if denominator <= 0:
         raise ValueError(f"Denominator must be positive; got {denominator}.")
     magnitude = -numerator if numerator < 0 else numerator
+    # Adding denominator before dividing by 2*denominator rounds half ties away from zero.
     rounded = (2 * magnitude + denominator) // (2 * denominator)
     return -rounded if numerator < 0 else rounded
 
@@ -217,6 +219,7 @@ def dot_product_int64_batch(
             f"Batched dot-product feature dimensions must match; got {left.shape[-1]} and "
             f"{right_array.shape[0]}."
         )
+    # Caller-enforced precondition: every product and partial sum fits signed int64.
     products = np.asarray(left, dtype=np.int64) * right_array
     result = np.sum(products, axis=-1, dtype=np.int64)
     return np.asarray(result, dtype=np.int64)
@@ -240,6 +243,7 @@ def finalize_prediction[T: int | np.ndarray](
     if bit_depth <= 0:
         raise ValueError(f"Bit depth must be positive; got {bit_depth}.")
     _validate_shift(shift)
+    # Largest value representable by an unsigned bit_depth sample.
     maximum = (1 << bit_depth) - 1
     if isinstance(prediction, np.ndarray):
         rounded = _round_rshift_array(prediction, shift)
@@ -274,12 +278,14 @@ def residual(
 def _quantize_q_array(value: np.ndarray, fractional_bits: int, bits: int) -> np.ndarray:
     _require_integer_array(value, "value")
     data = np.asarray(value, dtype=np.int64)
+    # Left shift scales by 2**fractional_bits into Q-format before saturation.
     shifted = np.left_shift(data, np.int64(fractional_bits))
     minimum, maximum = _signed_bounds(bits)
     return _clamp_array(shifted, minimum, maximum)
 
 
 def _quantize_q_scalar(value: int, fractional_bits: int, bits: int) -> int:
+    # Exact scaling into Q-format; saturation is the only lossy step.
     shifted = value << fractional_bits
     minimum, maximum = _signed_bounds(bits)
     return _clamp_scalar(shifted, minimum, maximum)
@@ -318,6 +324,8 @@ def _round_rshift_array(value: np.ndarray, shift: int) -> np.ndarray:
             f"Array right-shift must be at most {_MAX_ARRAY_SHIFT} bits to fit in signed "
             f"int64; got {shift}."
         )
+    # Adding half of 2**shift before the floor shift rounds half ties away from zero;
+    # apply the sign explicitly because right-shifting negative values floors.
     offset = np.int64(1) << np.int64(shift - 1)
     shift_value = np.int64(shift)
     positive = (data + offset) >> shift_value
@@ -328,6 +336,7 @@ def _round_rshift_array(value: np.ndarray, shift: int) -> np.ndarray:
 def _round_rshift_scalar(value: int, shift: int) -> int:
     if shift == 0:
         return value
+    # Same half-away-from-zero rule as the array path; right shift divides by 2**shift.
     offset = 1 << (shift - 1)
     if value >= 0:
         return (value + offset) >> shift
@@ -360,6 +369,7 @@ def _validate_q_format(fractional_bits: int, bits: int) -> None:
 def _signed_bounds(bits: int) -> tuple[int, int]:
     if bits <= 0:
         raise ValueError(f"Signed storage width must be positive; got {bits}.")
+    # Two's-complement signed range for a bits-wide integer.
     return -(1 << (bits - 1)), (1 << (bits - 1)) - 1
 
 

@@ -41,6 +41,7 @@ def get_png_dimensions(png_path: Path) -> tuple[int, int]:
         header = f.read(24)
         if header[:8] != b"\x89PNG\r\n\x1a\n":
             raise ValueError(f"{png_path.name} nie jest poprawnym plikiem PNG.")
+        # IHDR width and height are big-endian uint32 values at offsets 16..24.
         return struct.unpack(">II", header[16:24])
 
 

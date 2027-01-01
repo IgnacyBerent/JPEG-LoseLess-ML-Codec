@@ -148,6 +148,7 @@ def _checked_hybrid_decode(token: int, sign: int, mantissa: int) -> int:
 
 
 def _zigzag_encode(value: int) -> int:
+    # Interleave non-negative and negative values: 0, -1, 1, -2, 2, ...
     if value >= 0:
         return 2 * value
     return -2 * value - 1
@@ -165,6 +166,7 @@ def _hybrid_token(value: int) -> HybridToken:
     magnitude = abs(value)
     token = magnitude.bit_length()
     sign = 0 if value > 0 else 1
+    # Strip the implicit leading 1 bit; token - 1 low bits remain as mantissa.
     mantissa = magnitude - (1 << (token - 1))
     return HybridToken(token=token, sign=sign, mantissa=mantissa)
 
@@ -173,6 +175,7 @@ def _hybrid_decode(token: int, sign: int, mantissa: int) -> int:
     if token == 0:
         return 0
     mantissa_bits = token - 1
+    # Restore the implicit leading 1 bit above the mantissa.
     magnitude = (1 << mantissa_bits) + mantissa
     return -magnitude if sign == 1 else magnitude
 

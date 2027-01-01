@@ -351,6 +351,7 @@ class EntropyCoderFacade:
         mantissa = components.mantissa
         if sign not in (0, 1):
             raise ValueError(f"Hybrid sign bit must be 0 or 1; got {sign}.")
+        # Token t carries t - 1 raw mantissa bits after the sign bit.
         mantissa_bits = token - 1
         max_mantissa = (1 << mantissa_bits) - 1
         if not 0 <= mantissa <= max_mantissa:

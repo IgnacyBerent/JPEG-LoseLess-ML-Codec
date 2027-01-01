@@ -67,6 +67,7 @@ def feature_names(channel: int) -> tuple[str, ...]:
         ValueError: If ``channel`` is not a valid channel index.
     """
     _validate_channel(channel)
+    # Channel 0 has no slot, R gets prev_g, B gets prev_g followed by prev_r.
     return (*BASE_FEATURE_NAMES, *PREVIOUS_CHANNEL_FEATURE_NAMES[:channel])
 
 
@@ -138,6 +139,7 @@ def extract_feature_plane(
         *_previous_channel_offsets(channel),
     )
     neighborhood = extract_causal_plane(buffer, channel, offsets, bit_depth=bit_depth)
+    # Leading columns are spatial neighbors; the tail holds previous channels.
     spatial = neighborhood[..., :_SPATIAL_FEATURE_COUNT]
     left = spatial[..., 0]
     north = spatial[..., 1]
@@ -192,6 +194,7 @@ def _validate_channel(channel: int) -> None:
 
 
 def _previous_channel_offsets(channel: int) -> tuple[CausalOffset, ...]:
+    # Negative channel delta addresses an earlier decoded channel at the same pixel.
     return tuple((previous_channel - channel, 0, 0) for previous_channel in range(channel))
 
 
@@ -199,11 +202,13 @@ def _integer_variance(values: tuple[int, ...]) -> int:
     count = len(values)
     total = sum(values)
     total_squares = sum(value * value for value in values)
+    # N * sum(x**2) - (sum x)**2 equals N**2 * population variance; floor divide.
     return (count * total_squares - total * total) // (count * count)
 
 
 def _variance_plane(spatial: np.ndarray) -> np.ndarray:
     total = np.asarray(spatial.sum(axis=-1, dtype=np.int64), dtype=np.int64)
     total_squares = np.asarray((spatial * spatial).sum(axis=-1, dtype=np.int64), dtype=np.int64)
+    # Integer floor of the N=6 population variance; no floating-point division.
     variance = (_SPATIAL_FEATURE_COUNT * total_squares - total * total) // _VARIANCE_DENOMINATOR
     return np.asarray(variance, dtype=np.int64)

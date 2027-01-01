@@ -36,9 +36,12 @@ when the signature and name say the rest.
 - **One symbol's contract** — preconditions, mutation of buffers, causal
   ordering, rounding and clamping, side effects, and what is raised. Nothing
   about how the codec as a whole works.
-- **The why** — a format constraint, a causal-safety rationale, a protocol
-  quirk, a numeric tie-breaking choice, or a deliberate deviation. If a comment
-  explains *what* the next line does, delete it and rename the line.
+- **The why and non-obvious local operations** — a format constraint, a
+  causal-safety rationale, a protocol quirk, a numeric tie-breaking choice, a
+  deliberate deviation, or the local meaning of an otherwise opaque operation
+  such as a bit shift, mask, packed field or accumulator rescale. Prefer a
+  clear name or helper over narrating the next line, and do not restate whole
+  algorithms or spec formulas here.
 - **Module docstrings for modules implementing an ADR decision** — state the
   governing ADR ID (for example `C-ADR-0002`) and the contract the module owns.
   The rationale stays in the ADR; do not copy it into the docstring.
@@ -54,10 +57,12 @@ when the signature and name say the rest.
 - Anything a reader needs before or after reading the code: traversal and
   channel order, container layout, model artifact bundling, determinism rules,
   benchmark protocol, procedures, invariants, configuration.
-- Links to tickets, standards and ADRs. In Markdown use relative clickable links
-  with ADR IDs as link text, for example
+- Normative wire formats, schemas and deterministic formulas live in
+  [specifications](../specs/README.md), linked from their governing ADRs.
+- Links to tickets, standards, ADRs and specs. In Markdown use relative
+  clickable links with ADR IDs as link text, for example
   [C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md), and
-  never duplicate the ADR's rationale.
+  never duplicate the ADR's rationale or spec details.
 
 ## The test
 
