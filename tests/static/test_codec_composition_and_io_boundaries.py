@@ -6,6 +6,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "src" / "jpg_compress"
 COMPOSITION_MODULE = SRC / "cli" / "composition.py"
+APPLICATION_MODULE = SRC / "cli" / "application.py"
 CODEC_MODULE = SRC / "codecs" / "codec.py"
 OWN_MODULE = SRC / "codecs" / "own.py"
 IMAGES_MODULE = SRC / "utils" / "images.py"
@@ -21,11 +22,13 @@ GOVERNING_ADRS = (
     "P-ADR-0001",
     "P-ADR-0005",
 )
+LIFECYCLE_ADRS = (*GOVERNING_ADRS, "C-ADR-0008")
 ADR_REQUIREMENTS = {
-    "codec": (CODEC_MODULE, GOVERNING_ADRS),
-    "composition": (COMPOSITION_MODULE, GOVERNING_ADRS),
+    "codec": (CODEC_MODULE, LIFECYCLE_ADRS),
+    "composition": (COMPOSITION_MODULE, LIFECYCLE_ADRS),
+    "application": (APPLICATION_MODULE, ("C-ADR-0001", "C-ADR-0003", "C-ADR-0008")),
     "images": (IMAGES_MODULE, GOVERNING_ADRS),
-    "own": (OWN_MODULE, GOVERNING_ADRS),
+    "own": (OWN_MODULE, LIFECYCLE_ADRS),
 }
 
 LOWER_LAYER_FORBIDDEN = {
@@ -33,6 +36,7 @@ LOWER_LAYER_FORBIDDEN = {
     "entropy": frozenset({"predictors", "codecs", "cli", "benchmark"}),
     "format": frozenset({"predictors", "entropy", "codecs", "cli", "benchmark"}),
     "utils": frozenset({"predictors", "entropy", "format", "codecs", "cli", "benchmark"}),
+    "codecs": frozenset({"cli"}),
 }
 
 IO_FORBIDDEN_IMPORTS = frozenset(
@@ -87,6 +91,8 @@ def _imported_module_names(tree: ast.AST) -> set[str]:
             modules.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module is not None:
             modules.add(node.module)
+            if node.module == "jpg_compress":
+                modules.update(f"jpg_compress.{alias.name}" for alias in node.names)
     return modules
 
 

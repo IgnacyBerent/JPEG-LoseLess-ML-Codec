@@ -1,12 +1,14 @@
 """Command-line interface for jpg-compress."""
 
 import argparse
+import sys
 from pathlib import Path
+from types import ModuleType
 
 from pydantic import ValidationError
 
+from jpg_compress.cli.application import compress_file, decompress_file
 from jpg_compress.cli.benchmark import run_benchmark
-from jpg_compress.codecs.own import compress_file, decompress_file
 from jpg_compress.contracts import (
     BenchmarkRequest,
     CompressRequest,
@@ -101,6 +103,20 @@ def main(argv: list[str] | None = None) -> None:
             limit=benchmark_request.limit,
         )
 
+
+class _CallableCliModule(ModuleType):
+    """Keep ``jpg_compress.cli.main`` callable after submodule import.
+
+    Importing this submodule attaches the module object as the package
+    ``main`` attribute; making the module callable preserves the
+    ``jpg_compress.cli:main`` entrypoint behavior.
+    """
+
+    def __call__(self, argv: list[str] | None = None) -> None:
+        main(argv)
+
+
+sys.modules[__name__].__class__ = _CallableCliModule
 
 if __name__ == "__main__":
     main()

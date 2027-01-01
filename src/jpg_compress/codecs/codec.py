@@ -6,15 +6,19 @@ the deterministic clamped integer prediction and residual contract of
 C-ADR-0004, with the container/coder-metadata interface boundaries of
 C-ADR-0003 and C-ADR-0006, the selected entropy facade of E-ADR-0001 and
 E-ADR-0004, the predictor selection/artifact boundaries of P-ADR-0001 and
-P-ADR-0005 and the trusted validated image boundary of C-ADR-0007.
+P-ADR-0005, the trusted validated image boundary of C-ADR-0007 and the
+prepared-codec sequential reuse lifecycle of C-ADR-0008.
 
 The codec owns traversal, the canonical reconstructed buffer, residual
 computation and pixel reconstruction. It receives a ``Predictor`` and an
 ``EntropyCoder`` facade through its constructor, constructs no concrete
 collaborators, performs no file/model/process I/O and contains no container
-logic.
+logic. One configured codec graph may be reused sequentially across streams;
+every :meth:`Codec.encode` and :meth:`Codec.decode` enters a fresh stream that
+resets injected per-stream state, and concurrent/reentrant use is rejected.
 """
 
+from threading import Lock
 from typing import NamedTuple
 
 import numpy as np
@@ -49,7 +53,8 @@ class Codec:
     Traverses every subpixel in channel-major G -> R -> B raster order, uses
     only already reconstructed causal samples for prediction and entropy
     contexts, and reconstructs integers bit-exactly per C-ADR-0002 and
-    C-ADR-0004.
+    C-ADR-0004. A prepared codec is reusable sequentially across independent
+    streams; it is not safe for concurrent or reentrant use (C-ADR-0008).
     """
 
     def __init__(
@@ -75,11 +80,29 @@ class Codec:
         self._predictor = predictor
         self._entropy = entropy
         self._bit_depth = validate_bit_depth(bit_depth)
+        self._stream_lock = Lock()
 
     @property
     def bit_depth(self) -> int:
         """Return the declared sample bit depth for this codec session."""
         return self._bit_depth
+
+    def reset(self) -> None:
+        """Verify the codec is idle before sequential stream reuse.
+
+        Per-stream predictor/entropy/context state is reset explicitly by the
+        encoder/decoder stream entry on the next :meth:`encode` or
+        :meth:`decode`. Calling this between streams is safe; calling it while
+        a stream is active raises because live state must not be shared.
+
+        Raises:
+            RuntimeError: If an encode or decode stream is currently active.
+        """
+        if not self._stream_lock.acquire(blocking=False):
+            raise RuntimeError(
+                "Codec is currently processing a stream; reset requires an idle codec."
+            )
+        self._stream_lock.release()
 
     def encode(self, image: np.ndarray) -> EncodedPayload:
         """Encode a canonical G -> R -> B image into payload and coder metadata.
@@ -101,28 +124,32 @@ class Codec:
             ValueError: If the image shape, channel count or dtype is invalid.
         """
         spec = ImageSpec.from_buffer(image, bit_depth=self._bit_depth)
-        reconstructed = spec.allocate_buffer()
-        self._entropy.begin_encoder()
-        for cursor in iter_traversal(spec.height, spec.width):
-            channel, row, col = cursor
-            predicted = self._predictor.predict(
-                reconstructed,
-                cursor,
-                bit_depth=self._bit_depth,
-            )
-            actual = int(image[row, col, channel])
-            residual = int(compute_residual(actual, predicted))
-            self._entropy.encode_residual(
-                residual,
-                reconstructed,
-                channel,
-                row,
-                col,
-            )
-            reconstructed[row, col, channel] = actual
-        payload = self._entropy.finish()
-        coder_metadata = self._entropy.export_coder_metadata()
-        return EncodedPayload(payload=payload, coder_metadata=coder_metadata)
+        self._enter_stream()
+        try:
+            reconstructed = spec.allocate_buffer()
+            self._entropy.begin_encoder()
+            for cursor in iter_traversal(spec.height, spec.width):
+                channel, row, col = cursor
+                predicted = self._predictor.predict(
+                    reconstructed,
+                    cursor,
+                    bit_depth=self._bit_depth,
+                )
+                actual = int(image[row, col, channel])
+                residual = int(compute_residual(actual, predicted))
+                self._entropy.encode_residual(
+                    residual,
+                    reconstructed,
+                    channel,
+                    row,
+                    col,
+                )
+                reconstructed[row, col, channel] = actual
+            payload = self._entropy.finish()
+            coder_metadata = self._entropy.export_coder_metadata()
+            return EncodedPayload(payload=payload, coder_metadata=coder_metadata)
+        finally:
+            self._leave_stream()
 
     def decode(
         self,
@@ -155,28 +182,42 @@ class Codec:
                 ``[0, (1 << bit_depth) - 1]``.
         """
         spec = ImageSpec.from_dimensions(height, width, bit_depth=self._bit_depth)
-        self._entropy.start_decoder(payload, coder_metadata)
-        reconstructed = spec.allocate_buffer()
-        maximum = spec.max_sample
-        for cursor in iter_traversal(spec.height, spec.width):
-            channel, row, col = cursor
-            predicted = self._predictor.predict(
-                reconstructed,
-                cursor,
-                bit_depth=self._bit_depth,
-            )
-            decoded_residual = self._entropy.decode_residual(
-                reconstructed,
-                channel,
-                row,
-                col,
-            )
-            actual = int(predicted) + int(decoded_residual)
-            if actual < 0 or actual > maximum:
-                raise ValueError(
-                    "Decoded sample out of range at "
-                    f"(channel={channel}, row={row}, col={col}): {actual} is not in "
-                    f"[0, {maximum}]; corrupt or mismatched payload."
+        self._enter_stream()
+        try:
+            self._entropy.start_decoder(payload, coder_metadata)
+            reconstructed = spec.allocate_buffer()
+            maximum = spec.max_sample
+            for cursor in iter_traversal(spec.height, spec.width):
+                channel, row, col = cursor
+                predicted = self._predictor.predict(
+                    reconstructed,
+                    cursor,
+                    bit_depth=self._bit_depth,
                 )
-            reconstructed[row, col, channel] = actual
-        return reconstructed
+                decoded_residual = self._entropy.decode_residual(
+                    reconstructed,
+                    channel,
+                    row,
+                    col,
+                )
+                actual = int(predicted) + int(decoded_residual)
+                if actual < 0 or actual > maximum:
+                    raise ValueError(
+                        "Decoded sample out of range at "
+                        f"(channel={channel}, row={row}, col={col}): {actual} is not in "
+                        f"[0, {maximum}]; corrupt or mismatched payload."
+                    )
+                reconstructed[row, col, channel] = actual
+            return reconstructed
+        finally:
+            self._leave_stream()
+
+    def _enter_stream(self) -> None:
+        if not self._stream_lock.acquire(blocking=False):
+            raise RuntimeError(
+                "Codec is already processing a stream; prepared codecs must be used "
+                "sequentially and never concurrently or reentrantly."
+            )
+
+    def _leave_stream(self) -> None:
+        self._stream_lock.release()

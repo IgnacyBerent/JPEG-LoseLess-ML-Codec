@@ -1,3 +1,6 @@
+import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import cast
 
 import numpy as np
@@ -350,6 +353,135 @@ def test_decode_rejects_non_positive_dimensions_fails(height: int, width: int) -
 
     with pytest.raises(ValueError, match="Image dimensions must be positive"):
         codec.decode(b"payload", b"metadata", height, width)
+
+
+class _CallbackEntropy(_StubEntropy):
+    def __init__(self, on_begin_encoder: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_begin_encoder = on_begin_encoder
+
+    def begin_encoder(self) -> None:
+        self._on_begin_encoder()
+        super().begin_encoder()
+
+
+class _BlockingPredictor(_StubPredictor):
+    def __init__(self, entered: threading.Event, release: threading.Event) -> None:
+        super().__init__()
+        self._entered = entered
+        self._release = release
+        self._blocked = False
+
+    def predict(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = 8,
+    ) -> int:
+        if not self._blocked:
+            self._blocked = True
+            self._entered.set()
+            assert self._release.wait(timeout=5)
+        return super().predict(buffer, cursor, bit_depth=bit_depth)
+
+
+class _FailOnceEntropy(_StubEntropy):
+    def __init__(self, *, decode_residuals: list[int] | None = None) -> None:
+        super().__init__(decode_residuals=decode_residuals)
+        self.fail_encode = True
+        self.fail_decode = True
+
+    def encode_residual(
+        self,
+        residual: int,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> None:
+        if self.fail_encode:
+            self.fail_encode = False
+            raise ValueError("encode failure")
+        super().encode_residual(residual, reconstructed_image, channel, row, col)
+
+    def start_decoder(self, payload: bytes, coder_metadata: bytes) -> None:
+        if self.fail_decode:
+            self.fail_decode = False
+            raise ValueError("decode failure")
+        super().start_decoder(payload, coder_metadata)
+
+
+def test_codec_rejects_reentrant_encode_and_reset_while_stream_active_fails() -> None:
+    image = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    codec_ref: list[Codec] = []
+    reentrant_errors: list[RuntimeError] = []
+    reset_errors: list[RuntimeError] = []
+    attempted = False
+
+    def attempt_reentrant_use() -> None:
+        nonlocal attempted
+        if attempted:
+            return
+        attempted = True
+        codec = codec_ref[0]
+        with pytest.raises(RuntimeError, match="already processing a stream") as encode_info:
+            codec.encode(image)
+        reentrant_errors.append(encode_info.value)
+        with pytest.raises(RuntimeError, match="reset requires an idle codec") as reset_info:
+            codec.reset()
+        reset_errors.append(reset_info.value)
+
+    codec = Codec(_StubPredictor(), _CallbackEntropy(attempt_reentrant_use))
+    codec_ref.append(codec)
+
+    encoded = codec.encode(image)
+    reused = codec.encode(image)
+
+    assert len(reentrant_errors) == 1
+    assert len(reset_errors) == 1
+    assert reused == encoded
+    assert encoded == EncodedPayload(payload=b"payload", coder_metadata=b"coder-metadata")
+
+
+def test_codec_rejects_concurrent_stream_use_and_recovers_passes() -> None:
+    image = build_image(height=1, width=2, seed=DEFAULT_SEED)
+    entered = threading.Event()
+    release = threading.Event()
+    codec = Codec(_BlockingPredictor(entered, release), _StubEntropy())
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = pool.submit(codec.encode, image)
+        assert entered.wait(timeout=5)
+        with pytest.raises(RuntimeError, match="already processing a stream"):
+            codec.encode(image)
+        release.set()
+        encoded = future.result(timeout=5)
+    finally:
+        release.set()
+        pool.shutdown(wait=True)
+
+    assert codec.encode(image) == encoded
+
+
+def test_codec_recovers_after_failed_encode_and_decode_streams_passes() -> None:
+    image = build_image(height=2, width=2, seed=DEFAULT_SEED)
+    entropy = _FailOnceEntropy()
+    codec = Codec(_StubPredictor(0), entropy)
+
+    with pytest.raises(ValueError, match="encode failure"):
+        codec.encode(image)
+    encoded = codec.encode(image)
+    fresh_encoded = Codec(_StubPredictor(0), _StubEntropy()).encode(image)
+
+    assert encoded == fresh_encoded
+    decode_entropy = _FailOnceEntropy(decode_residuals=entropy.encoded_residuals)
+    decode_codec = Codec(_StubPredictor(0), decode_entropy)
+    with pytest.raises(ValueError, match="decode failure"):
+        decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
+    decoded = decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
+
+    np.testing.assert_array_equal(decoded, image)
 
 
 def test_codec_with_injected_stubs_performs_no_io_or_concrete_construction_passes(

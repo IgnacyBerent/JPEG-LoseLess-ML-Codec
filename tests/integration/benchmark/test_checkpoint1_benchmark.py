@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from jpg_compress.codecs.own import compress_file, decompress_file
+from jpg_compress.cli.application import compress_file, decompress_file
 from jpg_compress.utils.images import read_image, read_ppm
 from tests.factories import write_ppm
 
