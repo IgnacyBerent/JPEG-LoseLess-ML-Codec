@@ -59,9 +59,10 @@ class ZigzagMapper:
             TypeError: If ``residual`` is not an integer or is a boolean.
         """
         value = _require_integer(residual, "residual")
-        if value >= 0:
-            return 2 * value
-        return -2 * value - 1
+        return _zigzag_encode(value)
+
+    def _encode_trusted(self, residual: int) -> int:
+        return _zigzag_encode(residual)
 
     def decode(self, symbol: int) -> int:
         """Recover the signed residual from a zigzag integer.
@@ -77,11 +78,10 @@ class ZigzagMapper:
             ValueError: If ``symbol`` is negative.
         """
         value = _require_integer(symbol, "symbol")
-        if value < 0:
-            raise ValueError(f"Zigzag symbol must be non-negative; got {value}.")
-        if value % 2 == 0:
-            return value // 2
-        return -(value + 1) // 2
+        return _checked_zigzag_decode(value)
+
+    def _decode_trusted(self, symbol: int) -> int:
+        return _checked_zigzag_decode(symbol)
 
 
 class HybridTokenMapper:
@@ -158,13 +158,15 @@ class HybridTokenMapper:
             raise ValueError(
                 f"Hybrid token residual must be in [{MIN_RESIDUAL}, {MAX_RESIDUAL}]; got {value}."
             )
-        if value == 0:
-            return HybridToken(token=0, sign=0, mantissa=0)
-        magnitude = abs(value)
-        token = magnitude.bit_length()
-        sign = 0 if value > 0 else 1
-        mantissa = magnitude - (1 << (token - 1))
-        return HybridToken(token=token, sign=sign, mantissa=mantissa)
+        return _hybrid_token(value)
+
+    def _encode_trusted(self, residual: int) -> HybridToken:
+        if not MIN_RESIDUAL <= residual <= MAX_RESIDUAL:
+            raise ValueError(
+                f"Hybrid token residual must be in [{MIN_RESIDUAL}, {MAX_RESIDUAL}]; "
+                f"got {residual}."
+            )
+        return _hybrid_token(residual)
 
     def decode(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
         """Restore a signed residual from token, sign and mantissa.
@@ -187,26 +189,67 @@ class HybridTokenMapper:
         token_value = _require_integer(token, "token")
         sign_value = _require_integer(sign, "sign")
         mantissa_value = _require_integer(mantissa, "mantissa")
-        if not 0 <= token_value <= MAX_TOKEN:
-            raise ValueError(f"Hybrid token must be in [0, {MAX_TOKEN}]; got {token_value}.")
-        if sign_value not in (0, 1):
-            raise ValueError(f"Hybrid sign bit must be 0 or 1; got {sign_value}.")
-        if token_value == 0:
-            if sign_value != 0 or mantissa_value != 0:
-                raise ValueError(
-                    "Zero hybrid token must not carry sign or mantissa bits; "
-                    f"got sign={sign_value}, mantissa={mantissa_value}."
-                )
-            return 0
-        mantissa_bits = token_value - 1
-        max_mantissa = (1 << mantissa_bits) - 1
-        if not 0 <= mantissa_value <= max_mantissa:
+        return _checked_hybrid_decode(token_value, sign_value, mantissa_value)
+
+    def _decode_trusted(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
+        return _checked_hybrid_decode(token, sign, mantissa)
+
+
+def _checked_zigzag_decode(value: int) -> int:
+    if value < 0:
+        raise ValueError(f"Zigzag symbol must be non-negative; got {value}.")
+    return _zigzag_decode(value)
+
+
+def _checked_hybrid_decode(token: int, sign: int, mantissa: int) -> int:
+    if not 0 <= token <= MAX_TOKEN:
+        raise ValueError(f"Hybrid token must be in [0, {MAX_TOKEN}]; got {token}.")
+    if sign not in (0, 1):
+        raise ValueError(f"Hybrid sign bit must be 0 or 1; got {sign}.")
+    if token == 0:
+        if sign != 0 or mantissa != 0:
             raise ValueError(
-                f"Hybrid mantissa for token {token_value} must be in [0, {max_mantissa}]; "
-                f"got {mantissa_value}."
+                "Zero hybrid token must not carry sign or mantissa bits; "
+                f"got sign={sign}, mantissa={mantissa}."
             )
-        magnitude = (1 << mantissa_bits) + mantissa_value
-        return -magnitude if sign_value == 1 else magnitude
+        return 0
+    mantissa_bits = token - 1
+    max_mantissa = (1 << mantissa_bits) - 1
+    if not 0 <= mantissa <= max_mantissa:
+        raise ValueError(
+            f"Hybrid mantissa for token {token} must be in [0, {max_mantissa}]; got {mantissa}."
+        )
+    return _hybrid_decode(token, sign, mantissa)
+
+
+def _zigzag_encode(value: int) -> int:
+    if value >= 0:
+        return 2 * value
+    return -2 * value - 1
+
+
+def _zigzag_decode(value: int) -> int:
+    if value % 2 == 0:
+        return value // 2
+    return -(value + 1) // 2
+
+
+def _hybrid_token(value: int) -> HybridToken:
+    if value == 0:
+        return HybridToken(token=0, sign=0, mantissa=0)
+    magnitude = abs(value)
+    token = magnitude.bit_length()
+    sign = 0 if value > 0 else 1
+    mantissa = magnitude - (1 << (token - 1))
+    return HybridToken(token=token, sign=sign, mantissa=mantissa)
+
+
+def _hybrid_decode(token: int, sign: int, mantissa: int) -> int:
+    if token == 0:
+        return 0
+    mantissa_bits = token - 1
+    magnitude = (1 << mantissa_bits) + mantissa
+    return -magnitude if sign == 1 else magnitude
 
 
 def _require_integer(value: object, name: str) -> int:

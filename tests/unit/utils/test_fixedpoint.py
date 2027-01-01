@@ -1,3 +1,5 @@
+from typing import assert_type
+
 import numpy as np
 import pytest
 
@@ -20,6 +22,47 @@ from jpg_compress.utils.fixedpoint import (
     saturate_signed,
 )
 from tests.factories import DEFAULT_SEED, build_residual_stream
+
+
+def test_fixedpoint_generics_preserve_scalar_array_union_and_residual_overload_types_passes() -> (
+    None
+):
+    scalar = 7
+    array: np.ndarray = np.array([-2, 0, 7], dtype=np.int64)
+    union: int | np.ndarray = scalar
+
+    assert_type(clamp_integer(scalar, 0, 255), int)
+    assert_type(clamp_integer(array, 0, 255), np.ndarray)
+    assert_type(clamp_integer(union, 0, 255), int | np.ndarray)
+
+    assert_type(round_rshift(scalar, 1), int)
+    assert_type(round_rshift(array, 1), np.ndarray)
+    assert_type(round_rshift(union, 1), int | np.ndarray)
+
+    assert_type(saturate_signed(scalar, 8), int)
+    assert_type(saturate_signed(array, 8), np.ndarray)
+    assert_type(saturate_signed(union, 8), int | np.ndarray)
+
+    assert_type(saturate_int32(scalar), int)
+    assert_type(saturate_int32(array), np.ndarray)
+    assert_type(saturate_int32(union), int | np.ndarray)
+
+    assert_type(quantize_q(scalar, 4), int)
+    assert_type(quantize_q(array, 4), np.ndarray)
+    assert_type(quantize_q(union, 4), int | np.ndarray)
+
+    assert_type(dequantize_q(scalar, 1), int)
+    assert_type(dequantize_q(array, 1), np.ndarray)
+    assert_type(dequantize_q(union, 1), int | np.ndarray)
+
+    assert_type(finalize_prediction(scalar), int)
+    assert_type(finalize_prediction(array), np.ndarray)
+    assert_type(finalize_prediction(union), int | np.ndarray)
+
+    assert_type(residual(scalar, scalar), int)
+    assert_type(residual(array, array), np.ndarray)
+    assert_type(residual(array, scalar), np.ndarray)
+    assert_type(residual(scalar, array), np.ndarray)
 
 
 @pytest.mark.parametrize(

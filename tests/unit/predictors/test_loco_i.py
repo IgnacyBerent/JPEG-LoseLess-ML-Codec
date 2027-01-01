@@ -1,8 +1,12 @@
+from collections.abc import Callable
+from typing import cast
+
 import numpy as np
 import pytest
 
 from jpg_compress.predictors.loco_i import (
     MED_OFFSETS,
+    LocoIPredictor,
     med_predict,
     predict_channel,
     predict_pixel,
@@ -155,6 +159,50 @@ def test_predict_pixel_matches_shared_med_neighborhood_passes(
 
         assert prediction == expected
         assert 0 <= prediction <= 255
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [predict_pixel, LocoIPredictor().predict],
+    ids=["predict-pixel", "loco-i-predictor-predict"],
+)
+@pytest.mark.parametrize(
+    ("buffer", "cursor", "bit_depth", "error", "message"),
+    [
+        (
+            [[[0, 0, 0]]],
+            (CHANNEL_G, 0, 0),
+            8,
+            TypeError,
+            r"must be a numpy\.ndarray",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 2, 0),
+            8,
+            ValueError,
+            r"outside a 2x2 image",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 0, 0),
+            16,
+            ValueError,
+            r"Unsupported bit depth: 16",
+        ),
+    ],
+    ids=["buffer", "cursor", "bit-depth"],
+)
+def test_public_predictor_entry_points_reject_malformed_inputs_fails(
+    operation: Callable[..., int],
+    buffer: object,
+    cursor: Cursor,
+    bit_depth: int,
+    error: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(error, match=message):
+        operation(cast(np.ndarray, buffer), cursor, bit_depth=bit_depth)
 
 
 def test_tiny_1x1_prediction_uses_boundary_fallback_midpoint() -> None:

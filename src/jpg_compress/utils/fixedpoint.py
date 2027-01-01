@@ -24,7 +24,7 @@ required.
 """
 
 from collections.abc import Sequence
-from typing import Final, overload
+from typing import Final, cast, overload
 
 import numpy as np
 
@@ -38,19 +38,11 @@ _MAX_ARRAY_SHIFT: Final = 62
 _BATCH_MIN_DIMENSIONS: Final = 2
 
 
-@overload
-def clamp_integer(value: int, lower: int, upper: int) -> int: ...
-
-
-@overload
-def clamp_integer(value: np.ndarray, lower: int, upper: int) -> np.ndarray: ...
-
-
-def clamp_integer(
-    value: int | np.ndarray,
+def clamp_integer[T: int | np.ndarray](
+    value: T,
     lower: int,
     upper: int,
-) -> int | np.ndarray:
+) -> T:
     """Clamp an integer scalar or integer NumPy array to ``[lower, upper]``.
 
     Args:
@@ -70,19 +62,11 @@ def clamp_integer(
     if lower > upper:
         raise ValueError(f"Invalid clamp bounds: lower {lower} exceeds upper {upper}.")
     if isinstance(value, np.ndarray):
-        return _clamp_array(value, lower, upper)
-    return _clamp_scalar(value, lower, upper)
+        return cast(T, _clamp_array(value, lower, upper))
+    return cast(T, _clamp_scalar(value, lower, upper))
 
 
-@overload
-def round_rshift(value: int, shift: int) -> int: ...
-
-
-@overload
-def round_rshift(value: np.ndarray, shift: int) -> np.ndarray: ...
-
-
-def round_rshift(value: int | np.ndarray, shift: int) -> int | np.ndarray:
+def round_rshift[T: int | np.ndarray](value: T, shift: int) -> T:
     """Round a right-shift by ``shift`` bits half away from zero.
 
     This is the single shared rounding rule of C-ADR-0004. For ``shift > 0``,
@@ -106,8 +90,8 @@ def round_rshift(value: int | np.ndarray, shift: int) -> int | np.ndarray:
     """
     _validate_shift(shift)
     if isinstance(value, np.ndarray):
-        return _round_rshift_array(value, shift)
-    return _round_rshift_scalar(value, shift)
+        return cast(T, _round_rshift_array(value, shift))
+    return cast(T, _round_rshift_scalar(value, shift))
 
 
 def round_div(numerator: int, denominator: int) -> int:
@@ -134,15 +118,7 @@ def round_div(numerator: int, denominator: int) -> int:
     return -rounded if numerator < 0 else rounded
 
 
-@overload
-def saturate_signed(value: int, bits: int) -> int: ...
-
-
-@overload
-def saturate_signed(value: np.ndarray, bits: int) -> np.ndarray: ...
-
-
-def saturate_signed(value: int | np.ndarray, bits: int) -> int | np.ndarray:
+def saturate_signed[T: int | np.ndarray](value: T, bits: int) -> T:
     """Saturate an integer scalar or array to a signed ``bits``-bit range.
 
     The representable range is ``[-(1 << (bits - 1)), (1 << (bits - 1)) - 1]``.
@@ -168,19 +144,11 @@ def saturate_signed(value: int | np.ndarray, bits: int) -> int | np.ndarray:
             raise OverflowError(
                 f"Array saturation width must be <= {_INT64_BITS} bits; got {bits}."
             )
-        return _clamp_array(value, minimum, maximum)
-    return _clamp_scalar(value, minimum, maximum)
+        return cast(T, _clamp_array(value, minimum, maximum))
+    return cast(T, _clamp_scalar(value, minimum, maximum))
 
 
-@overload
-def saturate_int32(value: int) -> int: ...
-
-
-@overload
-def saturate_int32(value: np.ndarray) -> np.ndarray: ...
-
-
-def saturate_int32(value: int | np.ndarray) -> int | np.ndarray:
+def saturate_int32[T: int | np.ndarray](value: T) -> T:
     """Saturate an integer scalar or array to signed ``int32`` storage bounds.
 
     Args:
@@ -194,24 +162,16 @@ def saturate_int32(value: int | np.ndarray) -> int | np.ndarray:
         TypeError: If an array input does not have an integer dtype.
     """
     if isinstance(value, np.ndarray):
-        return _clamp_array(value, INT32_MIN, INT32_MAX)
-    return _clamp_scalar(value, INT32_MIN, INT32_MAX)
+        return cast(T, _clamp_array(value, INT32_MIN, INT32_MAX))
+    return cast(T, _clamp_scalar(value, INT32_MIN, INT32_MAX))
 
 
-@overload
-def quantize_q(value: int, fractional_bits: int, *, bits: int = 32) -> int: ...
-
-
-@overload
-def quantize_q(value: np.ndarray, fractional_bits: int, *, bits: int = 32) -> np.ndarray: ...
-
-
-def quantize_q(
-    value: int | np.ndarray,
+def quantize_q[T: int | np.ndarray](
+    value: T,
     fractional_bits: int,
     *,
     bits: int = 32,
-) -> int | np.ndarray:
+) -> T:
     """Quantize an integer value into signed Q-format fixed point.
 
     The stored value is ``value << fractional_bits`` saturated to the signed
@@ -242,8 +202,8 @@ def quantize_q(
                 "Array Q-format quantization must fit in signed int64; "
                 f"got bits={bits}, fractional_bits={fractional_bits}."
             )
-        return _quantize_q_array(value, fractional_bits, bits)
-    return _quantize_q_scalar(value, fractional_bits, bits)
+        return cast(T, _quantize_q_array(value, fractional_bits, bits))
+    return cast(T, _quantize_q_scalar(value, fractional_bits, bits))
 
 
 def quantize_rational_q(
@@ -283,15 +243,7 @@ def quantize_rational_q(
     return _clamp_scalar(quantized, minimum, maximum)
 
 
-@overload
-def dequantize_q(value: int, fractional_bits: int) -> int: ...
-
-
-@overload
-def dequantize_q(value: np.ndarray, fractional_bits: int) -> np.ndarray: ...
-
-
-def dequantize_q(value: int | np.ndarray, fractional_bits: int) -> int | np.ndarray:
+def dequantize_q[T: int | np.ndarray](value: T, fractional_bits: int) -> T:
     """Dequantize a signed Q-format value to a rounded integer.
 
     Applies :func:`round_rshift` with ``shift = fractional_bits``, so exact
@@ -313,8 +265,8 @@ def dequantize_q(value: int | np.ndarray, fractional_bits: int) -> int | np.ndar
     """
     _validate_shift(fractional_bits)
     if isinstance(value, np.ndarray):
-        return _round_rshift_array(value, fractional_bits)
-    return _round_rshift_scalar(value, fractional_bits)
+        return cast(T, _round_rshift_array(value, fractional_bits))
+    return cast(T, _round_rshift_scalar(value, fractional_bits))
 
 
 def dot_product_int64(
@@ -397,30 +349,12 @@ def dot_product_int64_batch(
     return np.asarray(result, dtype=np.int64)
 
 
-@overload
-def finalize_prediction(
-    prediction: int,
+def finalize_prediction[T: int | np.ndarray](
+    prediction: T,
     *,
     bit_depth: int = 8,
     shift: int = 0,
-) -> int: ...
-
-
-@overload
-def finalize_prediction(
-    prediction: np.ndarray,
-    *,
-    bit_depth: int = 8,
-    shift: int = 0,
-) -> np.ndarray: ...
-
-
-def finalize_prediction(
-    prediction: int | np.ndarray,
-    *,
-    bit_depth: int = 8,
-    shift: int = 0,
-) -> int | np.ndarray:
+) -> T:
     """Finalize a prediction with the shared C-ADR-0004 clamp rule.
 
     Implements ``clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)``,
@@ -449,9 +383,9 @@ def finalize_prediction(
     maximum = (1 << bit_depth) - 1
     if isinstance(prediction, np.ndarray):
         rounded = _round_rshift_array(prediction, shift)
-        return _clamp_array(rounded, 0, maximum)
+        return cast(T, _clamp_array(rounded, 0, maximum))
     rounded_value = _round_rshift_scalar(prediction, shift)
-    return _clamp_scalar(rounded_value, 0, maximum)
+    return cast(T, _clamp_scalar(rounded_value, 0, maximum))
 
 
 @overload

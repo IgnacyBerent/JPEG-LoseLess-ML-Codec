@@ -1,3 +1,5 @@
+from typing import cast
+
 import numpy as np
 import pytest
 
@@ -130,6 +132,44 @@ def test_feature_contract_constants_and_names_are_stable() -> None:
 def test_feature_names_fails_for_invalid_channel(channel: int) -> None:
     with pytest.raises(ValueError, match="Channel index must be in \\[0, 3\\)"):
         feature_names(channel)
+
+
+@pytest.mark.parametrize(
+    ("buffer", "cursor", "bit_depth", "error", "message"),
+    [
+        (
+            [[[0, 0, 0]]],
+            (CHANNEL_G, 0, 0),
+            8,
+            TypeError,
+            r"must be a numpy\.ndarray",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 2, 0),
+            8,
+            ValueError,
+            r"outside a 2x2 image",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 0, 0),
+            16,
+            ValueError,
+            r"Unsupported bit depth: 16",
+        ),
+    ],
+    ids=["buffer", "cursor", "bit-depth"],
+)
+def test_extract_features_rejects_malformed_contract_inputs_fails(
+    buffer: object,
+    cursor: Cursor,
+    bit_depth: int,
+    error: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(error, match=message):
+        extract_features(cast(np.ndarray, buffer), cursor, bit_depth=bit_depth)
 
 
 @pytest.mark.parametrize("channel", CHANNELS, ids=CHANNEL_IDS)

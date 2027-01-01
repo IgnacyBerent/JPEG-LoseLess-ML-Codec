@@ -89,7 +89,8 @@ class GolombRiceBackend:
                 boolean.
             ValueError: If ``symbol`` or ``context`` is out of range.
         """
-        if self._mode != _MODE_ENCODING or self._writer is None:
+        writer = self._writer
+        if self._mode != _MODE_ENCODING or writer is None:
             raise RuntimeError("Golomb-Rice encoder is not active; call start_encoder first.")
         context_id = self._validate_context(context)
         symbol_value = _require_integer(symbol, "symbol")
@@ -97,16 +98,30 @@ class GolombRiceBackend:
             raise ValueError(
                 f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol_value}."
             )
+        self._encode_symbol_trusted(symbol_value, context_id)
 
-        k = derive_k(self._a[context_id], self._n[context_id])
-        quotient = symbol_value >> k
-        for _ in range(quotient):
-            self._writer.write_bit(0)
-        self._writer.write_bit(1)
+    def _encode_symbol_trusted(self, symbol: int, context: int) -> None:
+        writer = self._writer
+        if self._mode != _MODE_ENCODING or writer is None:
+            raise RuntimeError("Golomb-Rice encoder is not active; call start_encoder first.")
+        if not 0 <= context < self._context_count:
+            raise ValueError(
+                f"Context ID must be in [0, {self._context_count - 1}]; got {context}."
+            )
+        if not 0 <= symbol < self._alphabet_size:
+            raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
+        a_value = self._a[context]
+        k = _derive_k_unchecked(a_value, self._n[context])
+        writer.write_unary(symbol >> k)
         if k > 0:
-            remainder = symbol_value & ((1 << k) - 1)
-            self._writer.write_bits(remainder, k)
-        self._update_context(context_id, symbol_value)
+            writer.write_bits(symbol & ((1 << k) - 1), k)
+        n_value = self._n[context] + 1
+        a_value += symbol
+        if n_value >= RESCALE_THRESHOLD:
+            a_value = max(1, a_value // 2)
+            n_value = max(1, n_value // 2)
+        self._a[context] = a_value
+        self._n[context] = n_value
 
     def encode_bypass(self, value: int, nbits: int) -> None:
         """Reject bypass writes because Golomb-Rice has no bypass stream.
@@ -177,16 +192,33 @@ class GolombRiceBackend:
                 truncated/overrun, or the decoded symbol is outside the
                 alphabet.
         """
-        if self._mode != _MODE_DECODING or self._reader is None:
+        reader = self._reader
+        if self._mode != _MODE_DECODING or reader is None:
             raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")
         context_id = self._validate_context(context)
-        k = derive_k(self._a[context_id], self._n[context_id])
-        symbol = self._reader.read_golomb_rice(k)
-        if symbol >= self._alphabet_size:
+        return self._decode_symbol_trusted(context_id)
+
+    def _decode_symbol_trusted(self, context: int) -> int:
+        reader = self._reader
+        if self._mode != _MODE_DECODING or reader is None:
+            raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")
+        if not 0 <= context < self._context_count:
+            raise ValueError(
+                f"Context ID must be in [0, {self._context_count - 1}]; got {context}."
+            )
+        k = _derive_k_unchecked(self._a[context], self._n[context])
+        symbol = reader.read_golomb_rice(k)
+        if not 0 <= symbol < self._alphabet_size:
             raise ValueError(
                 f"Decoded symbol {symbol} is outside alphabet size {self._alphabet_size}."
             )
-        self._update_context(context_id, symbol)
+        a_value = self._a[context] + symbol
+        n_value = self._n[context] + 1
+        if n_value >= RESCALE_THRESHOLD:
+            a_value = max(1, a_value // 2)
+            n_value = max(1, n_value // 2)
+        self._a[context] = a_value
+        self._n[context] = n_value
         return symbol
 
     def decode_bypass(self, nbits: int) -> int:
@@ -212,15 +244,6 @@ class GolombRiceBackend:
             raise ValueError(f"Context ID must be in [0, {self._context_count - 1}]; got {value}.")
         return value
 
-    def _update_context(self, context: int, symbol: int) -> None:
-        a_value = self._a[context] + symbol
-        n_value = self._n[context] + 1
-        if n_value >= RESCALE_THRESHOLD:
-            a_value = max(1, a_value // 2)
-            n_value = max(1, n_value // 2)
-        self._a[context] = a_value
-        self._n[context] = n_value
-
 
 def derive_k(a: int, n: int) -> int:
     """Derive the clamped Golomb-Rice parameter from ``A`` and ``N``.
@@ -241,8 +264,12 @@ def derive_k(a: int, n: int) -> int:
     """
     a_value = _require_positive_integer(a, "a")
     n_value = _require_positive_integer(n, "n")
+    return _derive_k_unchecked(a_value, n_value)
+
+
+def _derive_k_unchecked(a: int, n: int) -> int:
     k = 0
-    while k < MAX_K and (n_value << k) < a_value:
+    while k < MAX_K and (n << k) < a:
         k += 1
     return k
 
@@ -263,9 +290,38 @@ class _BitWriter:
             self._current = 0
             self._bit_count = 0
 
+    def write_unary(self, quotient: int) -> None:
+        remaining = quotient
+        while remaining:
+            space = _BITS_PER_BYTE - self._bit_count
+            take = space if space < remaining else remaining
+            self._current <<= take
+            self._bit_count += take
+            remaining -= take
+            if self._bit_count == _BITS_PER_BYTE:
+                self._output.append(self._current)
+                self._current = 0
+                self._bit_count = 0
+        self._current = (self._current << 1) | 1
+        self._bit_count += 1
+        if self._bit_count == _BITS_PER_BYTE:
+            self._output.append(self._current)
+            self._current = 0
+            self._bit_count = 0
+
     def write_bits(self, value: int, nbits: int) -> None:
-        for shift in range(nbits - 1, -1, -1):
-            self.write_bit((value >> shift) & 1)
+        remaining = nbits
+        while remaining:
+            space = _BITS_PER_BYTE - self._bit_count
+            take = space if space < remaining else remaining
+            chunk = (value >> (remaining - take)) & ((1 << take) - 1)
+            self._current = (self._current << take) | chunk
+            self._bit_count += take
+            remaining -= take
+            if self._bit_count == _BITS_PER_BYTE:
+                self._output.append(self._current)
+                self._current = 0
+                self._bit_count = 0
 
     def finish(self) -> bytes:
         if self._bit_count > 0:
@@ -295,12 +351,34 @@ class _BitReader:
         return bit
 
     def read_golomb_rice(self, k: int) -> int:
+        payload = self._payload
+        length = len(payload)
+        byte_index = self._byte_index
+        bit_index = self._bit_index
         quotient = 0
-        while self.read_bit() == 0:
+        while True:
+            if byte_index >= length:
+                raise ValueError("Golomb-Rice payload is truncated or overrun.")
+            bit = (payload[byte_index] >> (_BITS_PER_BYTE - 1 - bit_index)) & 1
+            bit_index += 1
+            if bit_index == _BITS_PER_BYTE:
+                bit_index = 0
+                byte_index += 1
+            if bit:
+                break
             quotient += 1
         remainder = 0
         for _ in range(k):
-            remainder = (remainder << 1) | self.read_bit()
+            if byte_index >= length:
+                raise ValueError("Golomb-Rice payload is truncated or overrun.")
+            bit = (payload[byte_index] >> (_BITS_PER_BYTE - 1 - bit_index)) & 1
+            remainder = (remainder << 1) | bit
+            bit_index += 1
+            if bit_index == _BITS_PER_BYTE:
+                bit_index = 0
+                byte_index += 1
+        self._byte_index = byte_index
+        self._bit_index = bit_index
         return (quotient << k) | remainder
 
 

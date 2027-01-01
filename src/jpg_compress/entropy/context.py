@@ -32,6 +32,7 @@ from jpg_compress.utils.pixels import (
     SpatialOffset,
     extract_causal_neighborhood,
     extract_causal_plane,
+    extract_causal_quad_trusted,
     validate_canonical_buffer,
 )
 
@@ -106,10 +107,30 @@ class ContextModel:
             The context ID in ``[0, 26]``.
 
         Raises:
+            TypeError: If ``buffer`` is not a NumPy array.
             ValueError: If the buffer, cursor or bit depth violates the
                 contract.
         """
         return compute_context(buffer, cursor, bit_depth=bit_depth)
+
+    def context_at_trusted(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> int:
+        """Compute a context for a codec-validated buffer, cursor and bit depth."""
+        channel, row, col = cursor
+        fallback = 1 << (bit_depth - 1)
+        left, north, north_west, north_east = extract_causal_quad_trusted(
+            buffer,
+            channel,
+            row,
+            col,
+            fallback=fallback,
+        )
+        return context_from_neighbors(left, north, north_west, north_east)
 
     def context_plane(
         self,
@@ -371,10 +392,13 @@ def context_from_neighbors(
     Returns:
         The context ID in ``[0, 26]``.
     """
-    d1 = quantize_gradient(north_east - north)
-    d2 = quantize_gradient(north - north_west)
-    d3 = quantize_gradient(north_west - left)
-    return (d1 + 1) * 9 + (d2 + 1) * 3 + (d3 + 1)
+    d1 = north_east - north
+    d2 = north - north_west
+    d3 = north_west - left
+    q1 = -1 if d1 < -GRADIENT_DEAD_ZONE else (1 if d1 > GRADIENT_DEAD_ZONE else 0)
+    q2 = -1 if d2 < -GRADIENT_DEAD_ZONE else (1 if d2 > GRADIENT_DEAD_ZONE else 0)
+    q3 = -1 if d3 < -GRADIENT_DEAD_ZONE else (1 if d3 > GRADIENT_DEAD_ZONE else 0)
+    return (q1 + 1) * 9 + (q2 + 1) * 3 + (q3 + 1)
 
 
 def quantize_gradient(value: int) -> int:

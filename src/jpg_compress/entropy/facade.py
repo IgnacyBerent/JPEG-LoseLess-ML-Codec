@@ -21,7 +21,7 @@ accounting per C-ADR-0003.
 
 import base64
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from numbers import Integral
 from types import MappingProxyType
@@ -46,8 +46,10 @@ from jpg_compress.entropy.mappers import (
     ALPHABET_SIZE,
     HYBRID_TOKEN_MAPPER_ID,
     MAX_RESIDUAL,
+    MAX_TOKEN,
     ZIGZAG_MAPPER_ID,
 )
+from jpg_compress.utils.pixels import Cursor
 
 CODER_METADATA_SCHEMA_VERSION: Final = 1
 RANGE_BACKEND_ID: Final = "range"
@@ -146,6 +148,78 @@ class EntropyCoderFacade:
         )
         self._mode = _MODE_IDLE
         self._coder_metadata: bytes | None = None
+        self._alphabet_size = _encoder_alphabet_size(
+            mapper_id=self._mapper_id,
+            bias_correction=self._bias_correction,
+        )
+        trusted_context_at = getattr(context_model, "context_at_trusted", None)
+        if (
+            callable(trusted_context_at)
+            and getattr(type(context_model), "context_at", None) is ContextModel.context_at
+        ):
+            self._context_at_trusted: Callable[[np.ndarray, Cursor], int] = cast(
+                Callable[[np.ndarray, Cursor], int],
+                trusted_context_at,
+            )
+        else:
+
+            def _context_at_trusted_fallback(buffer: np.ndarray, cursor: Cursor) -> int:
+                return context_model.context_at(buffer, cursor)
+
+            self._context_at_trusted = _context_at_trusted_fallback
+        trusted_mapper_encode = getattr(mapper, "_encode_trusted", None)
+        if callable(trusted_mapper_encode):
+            self._mapper_encode: Callable[[int], object] = cast(
+                Callable[[int], object],
+                trusted_mapper_encode,
+            )
+        else:
+
+            def _mapper_encode_fallback(residual: int) -> object:
+                return mapper.encode(residual)
+
+            self._mapper_encode = _mapper_encode_fallback
+
+        trusted_mapper_decode = getattr(mapper, "_decode_trusted", None)
+        if callable(trusted_mapper_decode):
+            self._mapper_decode: Callable[..., int] = cast(
+                Callable[..., int],
+                trusted_mapper_decode,
+            )
+        else:
+
+            def _mapper_decode_fallback(*args: int) -> int:
+                return cast(Callable[..., int], mapper.decode)(*args)
+
+            self._mapper_decode = _mapper_decode_fallback
+
+        trusted_encode_symbol = getattr(backend, "_encode_symbol_trusted", None)
+        if callable(trusted_encode_symbol):
+            self._encode_symbol: Callable[[int, int], None] = cast(
+                Callable[[int, int], None],
+                trusted_encode_symbol,
+            )
+        else:
+            encode_symbol = backend.encode_symbol
+
+            def _encode_symbol_fallback(symbol: int, context: int) -> None:
+                encode_symbol(symbol, context)
+
+            self._encode_symbol = _encode_symbol_fallback
+
+        trusted_decode_symbol = getattr(backend, "_decode_symbol_trusted", None)
+        if callable(trusted_decode_symbol):
+            self._decode_symbol: Callable[[int], int] = cast(
+                Callable[[int], int],
+                trusted_decode_symbol,
+            )
+        else:
+            decode_symbol = backend.decode_symbol
+
+            def _decode_symbol_fallback(context: int) -> int:
+                return decode_symbol(context)
+
+            self._decode_symbol = _decode_symbol_fallback
 
     def begin_encoder(self) -> None:
         """Reset state and start a fresh encoder stream for one image."""
@@ -153,6 +227,7 @@ class EntropyCoderFacade:
             mapper_id=self._mapper_id,
             bias_correction=self._bias_correction,
         )
+        self._alphabet_size = alphabet_size
         self._backend.start_encoder(self._context_count, alphabet_size)
         if self._bias_correction:
             self._context_model.reset_bias()
@@ -179,15 +254,93 @@ class EntropyCoderFacade:
         Raises:
             RuntimeError: If no encoder stream is active.
             TypeError: If ``residual`` is not an integer or is a boolean.
+            ValueError: If ``residual``, the reconstructed buffer, the cursor,
+                mapper output or symbol range violates the contract.
         """
         if self._mode != _MODE_ENCODING:
             raise RuntimeError("Entropy encoder is not active; call begin_encoder first.")
         raw_residual = _require_integer(residual, "residual")
-        context = _context_at(self._context_model, reconstructed_image, channel, row, col)
-        adjusted = self._apply_bias(raw_residual, context)
-        self._encode_adjusted(adjusted, context)
+        context = self._context_model.context_at(
+            reconstructed_image,
+            (channel, row, col),
+        )
+        adjusted = (
+            self._context_model.apply_bias(raw_residual, context)
+            if self._bias_correction
+            else raw_residual
+        )
+        self._encode_adjusted_public(adjusted, context)
         if self._bias_correction:
             self._context_model.update_bias(raw_residual, context)
+
+    def _encode_adjusted_public(self, adjusted_residual: int, context: int) -> None:
+        if self._mapper_id == ZIGZAG_MAPPER_ID:
+            symbol = _require_integer(self._mapper.encode(adjusted_residual), "symbol")
+            self._validate_symbol_for_backend(symbol)
+            self._backend.encode_symbol(symbol, context)
+            return
+        components = cast(_HybridTokenComponents, self._mapper.encode(adjusted_residual))
+        token = _require_integer(components.token, "token")
+        self._validate_symbol_for_backend(token)
+        self._backend.encode_symbol(token, context)
+        if token == 0:
+            return
+        sign = _require_integer(components.sign, "sign")
+        mantissa = _require_integer(components.mantissa, "mantissa")
+        self._backend.encode_bypass(sign, 1)
+        mantissa_bits = token - 1
+        if mantissa_bits > 0:
+            self._backend.encode_bypass(mantissa, mantissa_bits)
+
+    def _encode_residual_trusted(
+        self,
+        raw_residual: int,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> None:
+        if self._mode != _MODE_ENCODING:
+            raise RuntimeError("Entropy encoder is not active; call begin_encoder first.")
+        context = self._context_at_trusted(reconstructed_image, (channel, row, col))
+        adjusted = (
+            self._context_model.apply_bias(raw_residual, context)
+            if self._bias_correction
+            else raw_residual
+        )
+        self._encode_adjusted_trusted(adjusted, context)
+        if self._bias_correction:
+            self._context_model.update_bias(raw_residual, context)
+
+    def _encode_adjusted_trusted(self, adjusted_residual: int, context: int) -> None:
+        if self._mapper_id == ZIGZAG_MAPPER_ID:
+            symbol = cast(int, self._mapper_encode(adjusted_residual))
+            self._validate_symbol_for_backend(symbol)
+            self._encode_symbol(symbol, context)
+            return
+        components = cast(_HybridTokenComponents, self._mapper_encode(adjusted_residual))
+        token = components.token
+        self._validate_symbol_for_backend(token)
+        self._encode_symbol(token, context)
+        if token == 0:
+            return
+        sign = components.sign
+        mantissa = components.mantissa
+        if sign not in (0, 1):
+            raise ValueError(f"Hybrid sign bit must be 0 or 1; got {sign}.")
+        mantissa_bits = token - 1
+        max_mantissa = (1 << mantissa_bits) - 1
+        if not 0 <= mantissa <= max_mantissa:
+            raise ValueError(
+                f"Hybrid mantissa for token {token} must be in [0, {max_mantissa}]; got {mantissa}."
+            )
+        self._backend.encode_bypass(sign, 1)
+        if mantissa_bits > 0:
+            self._backend.encode_bypass(mantissa, mantissa_bits)
+
+    def _validate_symbol_for_backend(self, symbol: int) -> None:
+        if not 0 <= symbol < self._alphabet_size:
+            raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
 
     def finish(self) -> bytes:
         """Finalize the backend stream and return the encoded payload bytes.
@@ -270,48 +423,29 @@ class EntropyCoderFacade:
 
         Raises:
             RuntimeError: If no decoder stream is active.
+            ValueError: If the buffer, cursor, decoded symbol or residual
+                mapping violates the contract.
         """
         if self._mode != _MODE_DECODING:
             raise RuntimeError("Entropy decoder is not active; call start_decoder first.")
-        context = _context_at(self._context_model, reconstructed_image, channel, row, col)
-        adjusted = self._decode_adjusted(context)
-        raw_residual = self._remove_bias(adjusted, context)
+        context = self._context_model.context_at(
+            reconstructed_image,
+            (channel, row, col),
+        )
+        adjusted = self._decode_adjusted_public(context)
         if self._bias_correction:
+            raw_residual = self._context_model.remove_bias(adjusted, context)
             self._context_model.update_bias(raw_residual, context)
-        return raw_residual
-
-    def _apply_bias(self, raw_residual: int, context: int) -> int:
-        if not self._bias_correction:
             return raw_residual
-        return self._context_model.apply_bias(raw_residual, context)
+        return adjusted
 
-    def _remove_bias(self, adjusted_residual: int, context: int) -> int:
-        if not self._bias_correction:
-            return adjusted_residual
-        return self._context_model.remove_bias(adjusted_residual, context)
-
-    def _encode_adjusted(self, adjusted_residual: int, context: int) -> None:
-        if self._mapper_id == ZIGZAG_MAPPER_ID:
-            symbol = cast(int, self._mapper.encode(adjusted_residual))
-            self._backend.encode_symbol(symbol, context)
-            return
-        components = cast(_HybridTokenComponents, self._mapper.encode(adjusted_residual))
-        token = _require_integer(components.token, "token")
-        self._backend.encode_symbol(token, context)
-        if token == 0:
-            return
-        sign = _require_integer(components.sign, "sign")
-        mantissa = _require_integer(components.mantissa, "mantissa")
-        self._backend.encode_bypass(sign, 1)
-        mantissa_bits = token - 1
-        if mantissa_bits > 0:
-            self._backend.encode_bypass(mantissa, mantissa_bits)
-
-    def _decode_adjusted(self, context: int) -> int:
+    def _decode_adjusted_public(self, context: int) -> int:
         if self._mapper_id == ZIGZAG_MAPPER_ID:
             symbol = self._backend.decode_symbol(context)
             return self._mapper.decode(symbol)
-        token = self._backend.decode_symbol(context)
+        token = _require_integer(self._backend.decode_symbol(context), "token")
+        if not 0 <= token <= MAX_TOKEN:
+            raise ValueError(f"Hybrid token must be in [0, {MAX_TOKEN}]; got {token}.")
         decoder = cast(_HybridTokenDecoder, self._mapper)
         if token == 0:
             return decoder.decode(0, 0, 0)
@@ -319,6 +453,37 @@ class EntropyCoderFacade:
         mantissa_bits = token - 1
         mantissa = self._backend.decode_bypass(mantissa_bits) if mantissa_bits > 0 else 0
         return decoder.decode(token, sign, mantissa)
+
+    def _decode_residual_trusted(
+        self,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> int:
+        if self._mode != _MODE_DECODING:
+            raise RuntimeError("Entropy decoder is not active; call start_decoder first.")
+        context = self._context_at_trusted(reconstructed_image, (channel, row, col))
+        adjusted = self._decode_adjusted_trusted(context)
+        if self._bias_correction:
+            raw_residual = self._context_model.remove_bias(adjusted, context)
+            self._context_model.update_bias(raw_residual, context)
+            return raw_residual
+        return adjusted
+
+    def _decode_adjusted_trusted(self, context: int) -> int:
+        if self._mapper_id == ZIGZAG_MAPPER_ID:
+            symbol = self._decode_symbol(context)
+            return self._mapper_decode(symbol)
+        token = self._decode_symbol(context)
+        if not 0 <= token <= MAX_TOKEN:
+            raise ValueError(f"Hybrid token must be in [0, {MAX_TOKEN}]; got {token}.")
+        if token == 0:
+            return self._mapper_decode(0, 0, 0)
+        sign = self._backend.decode_bypass(1)
+        mantissa_bits = token - 1
+        mantissa = self._backend.decode_bypass(mantissa_bits) if mantissa_bits > 0 else 0
+        return self._mapper_decode(token, sign, mantissa)
 
     def _serialize_metadata(self, backend_metadata: bytes) -> bytes:
         metadata = {
@@ -471,16 +636,6 @@ def _encoder_alphabet_size(*, mapper_id: str, bias_correction: bool) -> int:
         # need a wider deterministic alphabet than the raw residual range.
         return 2 * (2 * MAX_RESIDUAL) + 1
     return MAPPER_ALPHABET_SIZES[mapper_id]
-
-
-def _context_at(
-    context_model: ContextModel,
-    reconstructed_image: np.ndarray,
-    channel: int,
-    row: int,
-    col: int,
-) -> int:
-    return context_model.context_at(reconstructed_image, (channel, row, col))
 
 
 def _require_integer(value: object, name: str) -> int:

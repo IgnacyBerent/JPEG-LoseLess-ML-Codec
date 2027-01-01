@@ -25,6 +25,7 @@ from jpg_compress.utils.pixels import (
     SpatialOffset,
     extract_causal_neighborhood,
     extract_causal_plane,
+    extract_causal_quad_trusted,
     validate_bit_depth,
 )
 
@@ -55,8 +56,32 @@ class LocoIPredictor:
         *,
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> int:
-        """Predict one subpixel at ``cursor`` using only causal MED neighbors."""
+        """Predict one subpixel at ``cursor`` using only causal MED neighbors.
+
+        Args:
+            buffer: Canonical G -> R -> B pixel buffer.
+            cursor: Current position ``(channel, row, col)``.
+            bit_depth: Declared sample bit depth.
+
+        Returns:
+            The clamped integer MED prediction for the subpixel at ``cursor``.
+
+        Raises:
+            TypeError: If ``buffer`` is not a NumPy array.
+            ValueError: If the buffer, cursor or bit depth violates the
+                contract.
+        """
         return predict_pixel(buffer, cursor, bit_depth=bit_depth)
+
+    def predict_trusted(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> int:
+        """Predict for a codec-validated buffer, cursor and bit depth."""
+        return _predict_pixel_trusted(buffer, cursor, bit_depth=bit_depth)
 
     def predict_channel(
         self,
@@ -126,14 +151,7 @@ def med_predict(
         ValueError: If ``bit_depth`` is not supported.
     """
     validate_bit_depth(bit_depth)
-    max_ab = left if left >= north else north
-    min_ab = north if left >= north else left
-    if north_west >= max_ab:
-        prediction = min_ab
-    elif north_west <= min_ab:
-        prediction = max_ab
-    else:
-        prediction = left + north - north_west
+    prediction = _med_value(left, north, north_west)
     return finalize_prediction(prediction, bit_depth=bit_depth)
 
 
@@ -163,7 +181,49 @@ def predict_pixel(
         bit_depth=bit_depth,
     )
     left, north, north_west, _north_east = neighbors
-    return med_predict(left, north, north_west, bit_depth=bit_depth)
+    return _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+
+
+def _predict_pixel_trusted(
+    buffer: np.ndarray,
+    cursor: Cursor,
+    *,
+    bit_depth: int,
+) -> int:
+    channel, row, col = cursor
+    fallback = 1 << (bit_depth - 1)
+    left, north, north_west, _north_east = extract_causal_quad_trusted(
+        buffer,
+        channel,
+        row,
+        col,
+        fallback=fallback,
+    )
+    return _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+
+
+def _med_predict_trusted(
+    left: int,
+    north: int,
+    north_west: int,
+    max_sample: int,
+) -> int:
+    prediction = _med_value(left, north, north_west)
+    if prediction < 0:
+        return 0
+    if prediction > max_sample:
+        return max_sample
+    return prediction
+
+
+def _med_value(left: int, north: int, north_west: int) -> int:
+    max_ab = left if left >= north else north
+    min_ab = north if left >= north else left
+    if north_west >= max_ab:
+        return min_ab
+    if north_west <= min_ab:
+        return max_ab
+    return left + north - north_west
 
 
 def predict_channel(

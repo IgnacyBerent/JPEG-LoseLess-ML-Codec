@@ -206,6 +206,50 @@ def test_compute_context_uses_shared_causal_neighborhood_passes() -> None:
     assert ContextModel().context_at(buffer, cursor) == context
 
 
+@pytest.mark.parametrize(
+    "operation",
+    [compute_context, ContextModel().context_at],
+    ids=["compute-context", "context-model-context-at"],
+)
+@pytest.mark.parametrize(
+    ("buffer", "cursor", "bit_depth", "error", "message"),
+    [
+        (
+            [[[0, 0, 0]]],
+            (CHANNEL_G, 0, 0),
+            8,
+            TypeError,
+            r"must be a numpy\.ndarray",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 2, 0),
+            8,
+            ValueError,
+            r"outside a 2x2 image",
+        ),
+        (
+            build_image(height=2, width=2, seed=DEFAULT_SEED),
+            (CHANNEL_G, 0, 0),
+            16,
+            ValueError,
+            r"Unsupported bit depth: 16",
+        ),
+    ],
+    ids=["buffer", "cursor", "bit-depth"],
+)
+def test_public_context_entry_points_reject_malformed_inputs_fails(
+    operation: Callable[..., int],
+    buffer: object,
+    cursor: Cursor,
+    bit_depth: int,
+    error: type[Exception],
+    message: str,
+) -> None:
+    with pytest.raises(error, match=message):
+        operation(cast(np.ndarray, buffer), cursor, bit_depth=bit_depth)
+
+
 @pytest.mark.parametrize("channel", CHANNELS, ids=CHANNEL_IDS)
 def test_tiny_1x1_context_uses_shared_fallback_midpoint_passes(channel: int) -> None:
     sentinel = 250

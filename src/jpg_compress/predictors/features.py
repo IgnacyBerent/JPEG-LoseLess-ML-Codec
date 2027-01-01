@@ -31,7 +31,11 @@ from typing import Final
 
 import numpy as np
 
-from jpg_compress.predictors.loco_i import med_predict, predict_channel, predict_pixel
+from jpg_compress.predictors.loco_i import (
+    _med_predict_trusted,
+    predict_channel,
+    predict_pixel,
+)
 from jpg_compress.utils.pixels import (
     CHANNEL_COUNT,
     DEFAULT_BIT_DEPTH,
@@ -40,7 +44,6 @@ from jpg_compress.utils.pixels import (
     Cursor,
     extract_causal_neighborhood,
     extract_causal_plane,
-    extract_causal_sample,
 )
 
 FEATURE_CONTRACT_VERSION: Final = "v1"
@@ -110,6 +113,7 @@ def extract_features(
         Integer feature values in ``feature_names(channel)`` order.
 
     Raises:
+        TypeError: If ``buffer`` is not a NumPy array.
         ValueError: If the buffer, cursor or bit depth violates the contract.
     """
     spatial = extract_causal_neighborhood(
@@ -118,23 +122,26 @@ def extract_features(
         STANDARD_OFFSETS,
         bit_depth=bit_depth,
     )
-    channel = cursor[0]
+    channel, row, col = cursor
+    return _features_from_spatial(buffer, channel, row, col, spatial, bit_depth)
+
+
+def _features_from_spatial(
+    buffer: np.ndarray,
+    channel: int,
+    row: int,
+    col: int,
+    spatial: tuple[int, ...],
+    bit_depth: int,
+) -> tuple[int, ...]:
     left, north, north_west, north_east, two_north, two_left = spatial
     gradient_ne = north_east - north
     gradient_nw = north - north_west
     gradient_w = north_west - left
     activity = abs(gradient_ne) + abs(gradient_nw) + abs(gradient_w)
     variance = _integer_variance(spatial)
-    med_value = med_predict(left, north, north_west, bit_depth=bit_depth)
-    previous = tuple(
-        extract_causal_sample(
-            buffer,
-            cursor,
-            (previous_channel - channel, 0, 0),
-            bit_depth=bit_depth,
-        )
-        for previous_channel in range(channel)
-    )
+    med_value = _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
+    previous = tuple(int(buffer[row, col, previous_channel]) for previous_channel in range(channel))
     return (
         left,
         north,
