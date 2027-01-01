@@ -18,8 +18,8 @@ from jpg_compress.contracts import (
     format_validation_error,
 )
 
-_PREDICTOR_CHOICES = tuple(member.value for member in PredictorIdType)
-_ENTROPY_CHOICES = tuple(member.value for member in EntropyBackendIdType)
+_PREDICTOR_CHOICES = tuple(PredictorIdType)
+_ENTROPY_CHOICES = tuple(EntropyBackendIdType)
 
 
 class _CallableCliModule(ModuleType):
@@ -83,8 +83,18 @@ def build_parser() -> argparse.ArgumentParser:
     compress = subparsers.add_parser("compress", help="Compress an image.")
     compress.add_argument("input", type=Path)
     compress.add_argument("-o", "--output", type=Path, required=True)
-    compress.add_argument("--predictor", default="loco_i", choices=_PREDICTOR_CHOICES)
-    compress.add_argument("--entropy", default="rans", choices=_ENTROPY_CHOICES)
+    compress.add_argument(
+        "--predictor",
+        type=PredictorIdType,
+        default=PredictorIdType.LOCO_I,
+        choices=_PREDICTOR_CHOICES,
+    )
+    compress.add_argument(
+        "--entropy",
+        type=EntropyBackendIdType,
+        default=EntropyBackendIdType.RANS,
+        choices=_ENTROPY_CHOICES,
+    )
     compress.add_argument("--model", type=Path, default=None)
 
     decompress = subparsers.add_parser("decompress", help="Decompress an image.")

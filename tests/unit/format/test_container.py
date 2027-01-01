@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pydantic import ValidationError
 
 from jpg_compress.contracts import (
+    ContainerHeaderSchema,
     ContextModelIdType,
     EntropyBackendIdType,
     PredictorIdType,
@@ -68,21 +70,29 @@ def _assert_rejects_many(
         _assert_rejects_raw(tmp_path, raw, message)
 
 
-def test_container_header_normalizes_raw_wire_ids_and_is_frozen_slotted_passes() -> None:
+def test_container_header_accepts_typed_enums_and_is_frozen_slotted_passes() -> None:
     header = ContainerHeader(
         version=2,
         width=4,
         height=3,
         channels=3,
         bit_depth=8,
-        predictor="loco_i",
-        entropy="golomb_rice",
+        predictor=PredictorIdType.LOCO_I,
+        context_model=ContextModelIdType.SHARED_CAUSAL,
+        entropy=EntropyBackendIdType.GOLOMB_RICE,
+        model_id=None,
+        model_version=None,
+        model_hash=None,
+        coder_metadata_length=0,
+        payload_length=0,
         crc32=0,
+        extra=None,
     )
     assert header.predictor is PredictorIdType.LOCO_I
     assert header.context_model is ContextModelIdType.SHARED_CAUSAL
     assert header.entropy is EntropyBackendIdType.GOLOMB_RICE
     assert header.predictor.value == "loco_i"
+    assert header.coder_metadata == b""
     assert not hasattr(header, "__dict__")
     with pytest.raises(FrozenInstanceError):
         cast(Any, header).predictor = PredictorIdType.LINEAR
@@ -96,52 +106,77 @@ def test_container_header_normalizes_raw_wire_ids_and_is_frozen_slotted_passes()
         predictor=PredictorIdType.LINEAR,
         context_model=ContextModelIdType.SHARED_CAUSAL,
         entropy=EntropyBackendIdType.RANS,
-        crc32=0,
         model_id="linear",
         model_version="v1",
         model_hash="a" * 64,
+        coder_metadata_length=4,
+        payload_length=7,
+        crc32=0,
+        extra={"k": 1},
+        coder_metadata=b"meta",
     )
     assert typed.predictor is PredictorIdType.LINEAR
     assert typed.context_model is ContextModelIdType.SHARED_CAUSAL
     assert typed.entropy is EntropyBackendIdType.RANS
+    assert typed.coder_metadata == b"meta"
     assert not hasattr(typed, "__dict__")
 
 
-def test_container_header_rejects_invalid_wire_ids_with_value_error_fails() -> None:
-    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid PredictorIdType")):
-        ContainerHeader(
-            version=2,
-            width=4,
-            height=3,
-            channels=3,
-            bit_depth=8,
-            predictor="bogus",
-            entropy="rans",
-            crc32=0,
-        )
-    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid ContextModelIdType")):
-        ContainerHeader(
-            version=2,
-            width=4,
-            height=3,
-            channels=3,
-            bit_depth=8,
-            predictor="loco_i",
-            context_model="bogus",
-            entropy="rans",
-            crc32=0,
-        )
-    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid EntropyBackendIdType")):
-        ContainerHeader(
-            version=2,
-            width=4,
-            height=3,
-            channels=3,
-            bit_depth=8,
-            predictor="loco_i",
-            entropy="bogus",
-            crc32=0,
-        )
+def test_container_header_is_trusted_validation_free_dataclass_passes() -> None:
+    header = ContainerHeader(
+        version=2,
+        width=0,
+        height=3,
+        channels=3,
+        bit_depth=8,
+        predictor=cast(PredictorIdType, "bogus"),
+        context_model=cast(ContextModelIdType, "bogus"),
+        entropy=cast(EntropyBackendIdType, "bogus"),
+        model_id=None,
+        model_version=None,
+        model_hash=None,
+        coder_metadata_length=0,
+        payload_length=0,
+        crc32=0,
+        extra=None,
+    )
+    assert header.width == 0
+    assert header.predictor == "bogus"
+    assert not isinstance(header.predictor, PredictorIdType)
+    assert header.context_model == "bogus"
+    assert not isinstance(header.context_model, ContextModelIdType)
+    assert header.entropy == "bogus"
+    assert not isinstance(header.entropy, EntropyBackendIdType)
+
+
+def test_container_header_schema_rejects_invalid_wire_ids_with_native_enum_errors_fails() -> None:
+    header: dict[str, object] = {
+        "version": 2,
+        "width": 4,
+        "height": 3,
+        "channels": 3,
+        "bit_depth": 8,
+        "predictor": "loco_i",
+        "context_model": "shared_causal",
+        "entropy": "rans",
+        "coder_metadata_length": 0,
+        "payload_length": 0,
+        "crc32": 0,
+    }
+    enum_messages = {
+        "predictor": "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+        "context_model": "Input should be 'shared_causal'",
+        "entropy": "Input should be 'golomb_rice', 'range' or 'rans'",
+    }
+    for field, message in enum_messages.items():
+        for invalid in ("bogus", 3):
+            with pytest.raises(ValidationError) as exc_info:
+                ContainerHeaderSchema.model_validate_json(json.dumps(header | {field: invalid}))
+            errors = exc_info.value.errors()
+            assert len(errors) == 1
+            assert tuple(errors[0]["loc"]) == (field,)
+            assert errors[0]["type"] == "enum"
+            assert errors[0]["msg"] == message
 
 
 def test_v2_container_roundtrip_deterministic_layout_and_absent_loco_model_fields_passes(
@@ -647,16 +682,7 @@ def test_read_rejects_invalid_schema_fields_fails(tmp_path: Path, case: str) -> 
             ("context_model", None),
             ("entropy", True),
         ):
-            component_cases.append(
-                (
-                    field,
-                    value,
-                    (
-                        "Value error, Wire enum ID must be a string or enum member; "
-                        f"got {type(value).__name__}."
-                    ),
-                )
-            )
+            component_cases.append((field, value, enum_messages[field]))
         _assert_rejects_many(
             tmp_path,
             [

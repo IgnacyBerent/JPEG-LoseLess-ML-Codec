@@ -159,11 +159,11 @@ def test_main_rejects_invalid_component_ids_and_non_positive_limits_before_work_
     for args, fragment in (
         (
             ["compress", "input.ppm", "-o", "output.mjc", "--predictor", "bogus"],
-            "invalid choice: 'bogus'",
+            "invalid PredictorIdType value: 'bogus'",
         ),
         (
             ["compress", "input.ppm", "-o", "output.mjc", "--entropy", "bogus"],
-            "invalid choice: 'bogus'",
+            "invalid EntropyBackendIdType value: 'bogus'",
         ),
         (
             ["benchmark", str(tmp_path), "--limit", "0"],

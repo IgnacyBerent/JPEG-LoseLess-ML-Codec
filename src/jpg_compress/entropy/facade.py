@@ -553,11 +553,16 @@ def _require_integer(value: object, name: str) -> int:
 
 def _parse_coder_metadata(coder_metadata: bytes) -> _ParsedCoderMetadata:
     try:
+        text = coder_metadata.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Invalid entropy coder metadata: not valid JSON.") from exc
+    try:
         decoded = json.loads(
-            coder_metadata.decode("utf-8"),
+            text,
             object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_json_constant,
         )
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except json.JSONDecodeError as exc:
         raise ValueError("Invalid entropy coder metadata: not valid JSON.") from exc
     except ValueError as exc:
         raise ValueError(f"Invalid entropy coder metadata: {exc}") from exc
@@ -566,7 +571,7 @@ def _parse_coder_metadata(coder_metadata: bytes) -> _ParsedCoderMetadata:
             "Invalid entropy coder metadata: expected a JSON object."
         )
     try:
-        schema = CoderMetadataSchema.model_validate(decoded)
+        schema = CoderMetadataSchema.model_validate_json(text)
     except ValidationError as exc:
         raise ValueError(f"Invalid entropy coder metadata: {format_validation_error(exc)}") from exc
     return _ParsedCoderMetadata(
@@ -586,6 +591,10 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
             raise ValueError(f"duplicate JSON key {key!r}.")
         result[key] = value
     return result
+
+
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"invalid JSON constant {token}.")
 
 
 def _decode_backend_metadata(value: str) -> bytes:

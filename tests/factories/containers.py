@@ -13,6 +13,11 @@ import zlib
 from collections.abc import Iterable, Mapping
 from typing import Final
 
+from jpg_compress.contracts import (
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.format import ContainerHeader
 from tests.factories.helpers import sha256_hex
 
@@ -21,20 +26,19 @@ DEFAULT_VERSION: Final = 2
 DEFAULT_PAYLOAD: Final = b"\x00\x01\x02\x03payload"
 DEFAULT_MODEL_VERSION: Final = "v1"
 DEFAULT_MODEL_HASH: Final = sha256_hex(b"jpg-compress-test-model")
-_ML_PREDICTOR_IDS: Final = frozenset({"linear", "gbdt", "masked_cnn"})
 _HEADER_LEN: Final = struct.Struct(">I")
 
 
 def _resolved_model_reference(
-    predictor: str,
+    predictor: PredictorIdType,
     model_id: str | None,
     model_version: str | None,
     model_hash: str | None,
 ) -> tuple[str | None, str | None, str | None]:
-    if predictor not in _ML_PREDICTOR_IDS:
+    if predictor is PredictorIdType.LOCO_I:
         return model_id, model_version, model_hash
     return (
-        predictor if model_id is None else model_id,
+        predictor.value if model_id is None else model_id,
         DEFAULT_MODEL_VERSION if model_version is None else model_version,
         DEFAULT_MODEL_HASH if model_hash is None else model_hash,
     )
@@ -48,9 +52,9 @@ def build_container_header(  # noqa: PLR0913 - fields mirror the container heade
     height: int = 3,
     channels: int = 3,
     bit_depth: int = 8,
-    predictor: str = "loco_i",
-    context_model: str = "shared_causal",
-    entropy: str = "rans",
+    predictor: PredictorIdType = PredictorIdType.LOCO_I,
+    context_model: ContextModelIdType = ContextModelIdType.SHARED_CAUSAL,
+    entropy: EntropyBackendIdType = EntropyBackendIdType.RANS,
     model_id: str | None = None,
     model_version: str | None = None,
     model_hash: str | None = None,
@@ -60,7 +64,7 @@ def build_container_header(  # noqa: PLR0913 - fields mirror the container heade
     payload_length: int | None = None,
     extra: dict[str, object] | None = None,
 ) -> ContainerHeader:
-    """Build a container header deriving lengths and CRC32 from section bytes."""
+    """Build a trusted container header with typed enums and derived lengths/CRC32."""
     resolved_model_id, resolved_model_version, resolved_model_hash = _resolved_model_reference(
         predictor,
         model_id,
@@ -79,15 +83,15 @@ def build_container_header(  # noqa: PLR0913 - fields mirror the container heade
         channels=channels,
         bit_depth=bit_depth,
         predictor=predictor,
-        entropy=entropy,
-        crc32=resolved_crc32,
-        extra=extra,
         context_model=context_model,
+        entropy=entropy,
         model_id=resolved_model_id,
         model_version=resolved_model_version,
         model_hash=resolved_model_hash,
         coder_metadata_length=resolved_metadata_length,
         payload_length=resolved_payload_length,
+        crc32=resolved_crc32,
+        extra=extra,
         coder_metadata=coder_metadata,
     )
 
@@ -147,9 +151,9 @@ def build_container_bytes(  # noqa: PLR0913 - fields mirror the container header
             height=height,
             channels=channels,
             bit_depth=bit_depth,
-            predictor=predictor,
-            context_model=context_model,
-            entropy=entropy,
+            predictor=PredictorIdType(predictor),
+            context_model=ContextModelIdType(context_model),
+            entropy=EntropyBackendIdType(entropy),
             model_id=model_id,
             model_version=model_version,
             model_hash=model_hash,

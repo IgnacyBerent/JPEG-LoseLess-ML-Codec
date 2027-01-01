@@ -33,18 +33,6 @@ class OwnCodecSpec:
     model: str | Path | None = None
     models_root: Path | None = None
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.predictor_id, PredictorIdType):
-            object.__setattr__(self, "predictor_id", PredictorIdType(self.predictor_id))
-        if not isinstance(self.entropy_id, EntropyBackendIdType):
-            object.__setattr__(self, "entropy_id", EntropyBackendIdType(self.entropy_id))
-        if not isinstance(self.context_model_id, ContextModelIdType):
-            object.__setattr__(
-                self,
-                "context_model_id",
-                ContextModelIdType(self.context_model_id),
-            )
-
 
 def encode_custom(
     image: np.ndarray,

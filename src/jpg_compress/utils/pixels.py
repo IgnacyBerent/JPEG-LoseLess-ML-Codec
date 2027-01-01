@@ -74,17 +74,7 @@ class ImageSpec:
     fallback: int = field(init=False)
 
     def __post_init__(self) -> None:
-        if self.channels != CHANNEL_COUNT:
-            raise ValueError(
-                f"Image must have {CHANNEL_COUNT} channels in G -> R -> B order; "
-                f"got {self.channels}."
-            )
-        if self.width <= 0 or self.height <= 0:
-            raise ValueError(
-                f"Image dimensions must be positive; got ({self.height}, {self.width})."
-            )
-        validate_bit_depth(self.bit_depth)
-        # Largest sample value and the midpoint fallback for this bit depth.
+        # Derived sample bounds for trusted inputs already validated at boundaries.
         object.__setattr__(self, "max_sample", (1 << self.bit_depth) - 1)
         object.__setattr__(self, "fallback", 1 << (self.bit_depth - 1))
 
@@ -112,6 +102,8 @@ class ImageSpec:
         bit_depth: int = DEFAULT_BIT_DEPTH,
     ) -> Self:
         """Validate dimensions and bit depth into a trusted image spec."""
+        _validate_dimensions(height, width)
+        validate_bit_depth(bit_depth)
         return cls(width=width, height=height, bit_depth=bit_depth)
 
     def allocate_buffer(self) -> np.ndarray:

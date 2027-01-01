@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from typing import cast
@@ -68,6 +69,10 @@ def _golomb_rice_metadata() -> dict[str, object]:
         "context_count": 1,
         "alphabet_size": 2,
     }
+
+
+def _json_text(payload: dict[str, object]) -> str:
+    return json.dumps(payload, default=str)
 
 
 def test_contract_enums_expose_stable_wire_ids_and_aliases_passes() -> None:
@@ -177,7 +182,7 @@ def test_strict_contract_schemas_reject_bool_floats_and_extra_keys_fails(
     expected_errors: dict[tuple[str, ...], str],
 ) -> None:
     with pytest.raises(ValidationError) as exc_info:
-        schema.model_validate(payload)
+        schema.model_validate_json(_json_text(payload))
     errors = exc_info.value.errors()
     assert len(errors) == len(expected_errors)
     actual = {tuple(error["loc"]): error["msg"] for error in errors}
@@ -187,13 +192,13 @@ def test_strict_contract_schemas_reject_bool_floats_and_extra_keys_fails(
 
 
 def test_strict_contract_models_are_frozen_and_bundle_metadata_accepts_passes() -> None:
-    schema = ContainerHeaderSchema.model_validate(_container_header())
+    schema = ContainerHeaderSchema.model_validate_json(_json_text(_container_header()))
     assert schema.width == 4
     with pytest.raises(ValidationError, match=re.escape("Instance is frozen")):
         schema.width = 8
     for method in ("linear", "gbdt", "masked_cnn"):
-        bundle_schema = ModelBundleMetadataSchema.model_validate(
-            build_model_metadata(method=method)
+        bundle_schema = ModelBundleMetadataSchema.model_validate_json(
+            _json_text(build_model_metadata(method=method))
         )
         assert bundle_schema.predictor.value == method
 
@@ -213,7 +218,7 @@ def test_model_bundle_schema_rejects_invalid_metadata_fails(
 ) -> None:
     payload = build_model_metadata() | override
     with pytest.raises(ValidationError, match=re.escape(fragment)):
-        ModelBundleMetadataSchema.model_validate(payload)
+        ModelBundleMetadataSchema.model_validate_json(_json_text(payload))
 
 
 def test_contract_patterns_require_full_string_without_trailing_newline_fails() -> None:
@@ -224,7 +229,9 @@ def test_contract_patterns_require_full_string_without_trailing_newline_fails() 
     assert re.fullmatch(SHA256_HEX_PATTERN, f"{hash_value}\n") is None
     for field, value in (("version", "v1\n"), ("bundle_hash", f"{hash_value}\n")):
         with pytest.raises(ValidationError, match=re.escape("String should match pattern")):
-            ModelBundleMetadataSchema.model_validate(build_model_metadata() | {field: value})
+            ModelBundleMetadataSchema.model_validate_json(
+                _json_text(build_model_metadata() | {field: value})
+            )
 
 
 def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
@@ -233,7 +240,12 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
     assert BenchmarkRequest(folder=folder, out=output).limit is None
     assert BenchmarkRequest(folder=folder, out=output, limit=1).limit == 1
     compress = CompressRequest.model_validate(
-        {"input": folder, "output": output, "predictor": "loco_i", "entropy": "rans"}
+        {
+            "input": folder,
+            "output": output,
+            "predictor": PredictorIdType.LOCO_I,
+            "entropy": EntropyBackendIdType.RANS,
+        }
     )
     assert compress.predictor is PredictorIdType.LOCO_I
     assert compress.entropy is EntropyBackendIdType.RANS
@@ -296,82 +308,36 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
         "compress-request",
     ],
 )
-def test_enum_contract_fields_accept_raw_wire_strings_and_enum_members_passes(
+def test_enum_contract_fields_require_enum_members_in_python_and_accept_wire_strings_in_json_passes(
     schema: type[BaseModel],
     payload: dict[str, object],
     enum_fields: dict[str, object],
 ) -> None:
-    from_strings = schema.model_validate(payload)
-    from_enums = schema.model_validate(payload | enum_fields)
-    for field, member in enum_fields.items():
-        assert getattr(from_strings, field) is member
-        assert getattr(from_enums, field) is member
-
-
-@pytest.mark.parametrize(
-    ("schema", "payload", "fields"),
-    [
-        (
-            ContainerHeaderSchema,
-            _container_header(),
-            ("predictor", "context_model", "entropy"),
-        ),
-        (
-            CoderMetadataSchema,
-            _coder_metadata(),
-            ("context_model_id", "mapper_id", "backend_id"),
-        ),
-        (
-            GolombRiceMetadataSchema,
-            _golomb_rice_metadata(),
-            ("backend_id", "mapper_id"),
-        ),
-        (
-            ModelBundleMetadataSchema,
-            build_model_metadata(),
-            ("predictor",),
-        ),
-        (
-            CompressRequest,
-            {
-                "input": Path("in"),
-                "output": Path("out"),
-                "predictor": "loco_i",
-                "entropy": "rans",
-            },
-            ("predictor", "entropy"),
-        ),
-    ],
-    ids=[
-        "container-header",
-        "coder-metadata",
-        "golomb-rice-metadata",
-        "model-bundle",
-        "compress-request",
-    ],
-)
-@pytest.mark.parametrize(
-    "invalid",
-    [b"loco_i", bytearray(b"loco_i"), 3, True, None],
-    ids=["bytes", "bytearray", "int", "bool", "none"],
-)
-def test_enum_contract_fields_reject_non_string_non_enum_inputs_with_guard_error_fails(
-    schema: type[BaseModel],
-    payload: dict[str, object],
-    fields: tuple[str, ...],
-    invalid: object,
-) -> None:
-    expected_message = (
-        f"Value error, Wire enum ID must be a string or enum member; got {type(invalid).__name__}."
+    with pytest.raises(ValidationError) as exc_info:
+        schema.model_validate(payload)
+    errors = exc_info.value.errors()
+    assert {tuple(error["loc"]) for error in errors} == {(field,) for field in enum_fields}
+    assert all(
+        error["type"] == "is_instance_of"
+        and error["msg"].startswith("Input should be an instance of ")
+        for error in errors
     )
-    for field in fields:
-        with pytest.raises(ValidationError) as exc_info:
-            schema.model_validate(payload | {field: invalid})
-        errors = exc_info.value.errors()
-        assert len(errors) == 1
-        assert tuple(errors[0]["loc"]) == (field,)
-        assert errors[0]["type"] == "value_error"
-        assert errors[0]["msg"] == expected_message
+
+    typed_payload = payload | enum_fields
+    from_enums = schema.model_validate(typed_payload)
+    from_json = schema.model_validate_json(_json_text(payload))
+    for field, member in enum_fields.items():
+        assert getattr(from_enums, field) is member
+        assert getattr(from_json, field) is member
+
+    for field in enum_fields:
+        for invalid in (b"loco_i", bytearray(b"loco_i"), 3, True, None):
+            with pytest.raises(ValidationError) as invalid_exc:
+                schema.model_validate(typed_payload | {field: invalid})
+            invalid_errors = invalid_exc.value.errors()
+            assert len(invalid_errors) == 1
+            assert tuple(invalid_errors[0]["loc"]) == (field,)
+            assert invalid_errors[0]["type"] == "is_instance_of"
 
 
 @pytest.mark.parametrize(
@@ -475,7 +441,7 @@ def test_enum_contract_fields_reject_unknown_values_with_native_enum_error_fails
     message: str,
 ) -> None:
     with pytest.raises(ValidationError) as exc_info:
-        schema.model_validate(payload | {field: "bogus"})
+        schema.model_validate_json(_json_text(payload | {field: "bogus"}))
     errors = exc_info.value.errors()
     assert len(errors) == 1
     assert tuple(errors[0]["loc"]) == (field,)
@@ -484,25 +450,28 @@ def test_enum_contract_fields_reject_unknown_values_with_native_enum_error_fails
 
 
 @pytest.mark.parametrize(
-    ("schema", "payload", "location", "fragment"),
+    ("schema", "payload", "location", "fragment", "mode"),
     [
         (
             BenchmarkRequest,
             {"folder": Path("in"), "out": Path("out"), "limit": 0},
             "limit",
             "Input should be greater than 0",
+            "python",
         ),
         (
             BenchmarkRequest,
             {"folder": Path("in"), "out": Path("out"), "limit": -1},
             "limit",
             "Input should be greater than 0",
+            "python",
         ),
         (
             BenchmarkRequest,
             {"folder": Path("in"), "out": Path("out"), "limit": True},
             "limit",
             "Input should be a valid integer",
+            "python",
         ),
         (
             CompressRequest,
@@ -514,6 +483,7 @@ def test_enum_contract_fields_reject_unknown_values_with_native_enum_error_fails
             },
             "predictor",
             "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+            "json",
         ),
         (
             CompressRequest,
@@ -525,23 +495,26 @@ def test_enum_contract_fields_reject_unknown_values_with_native_enum_error_fails
             },
             "entropy",
             "Input should be 'golomb_rice', 'range' or 'rans'",
+            "json",
         ),
         (
             CompressRequest,
             {
                 "input": "in",
                 "output": Path("out"),
-                "predictor": "loco_i",
-                "entropy": "rans",
+                "predictor": PredictorIdType.LOCO_I,
+                "entropy": EntropyBackendIdType.RANS,
             },
             "input",
             "Input should be an instance of Path",
+            "python",
         ),
         (
             DecompressRequest,
             {"input": Path("in"), "output": Path("out"), "extra": 1},
             "extra",
             "Extra inputs are not permitted",
+            "python",
         ),
     ],
     ids=[
@@ -559,9 +532,15 @@ def test_cli_request_schemas_reject_invalid_requests_fails(
     payload: dict[str, object],
     location: str,
     fragment: str,
+    mode: str,
 ) -> None:
+    def _validate() -> BaseModel:
+        if mode == "json":
+            return schema.model_validate_json(_json_text(payload))
+        return schema.model_validate(payload)
+
     with pytest.raises(ValidationError) as exc_info:
-        schema.model_validate(payload)
+        _validate()
     locations = {".".join(str(part) for part in item["loc"]) for item in exc_info.value.errors()}
     assert location in locations
     assert fragment in str(exc_info.value)

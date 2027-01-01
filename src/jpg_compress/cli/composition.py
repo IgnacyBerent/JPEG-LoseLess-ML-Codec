@@ -45,47 +45,41 @@ WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID,)
 class SelectionKey:
     """Immutable identity of one configured codec graph in a session cache.
 
-    Component IDs are typed wire enums normalized at construction; raw stable
-    wire strings are accepted at this internal boundary. Model-reference fields
-    carry validated container-header values for decode selections.
+    Component IDs are typed wire enums normalized by the selection boundary or
+    header factory before construction. Model-reference fields carry validated
+    container-header values for decode selections.
     """
 
     predictor_id: PredictorIdType
     entropy_id: EntropyBackendIdType
     context_model_id: ContextModelIdType = ContextModelIdType.SHARED_CAUSAL
     bit_depth: int = DEFAULT_BIT_DEPTH
-    model: str | Path | None = None
+    model: str | None = None
     models_root: Path | None = None
     model_id: str | None = None
     model_version: str | None = None
     model_hash: str | None = None
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.predictor_id, PredictorIdType):
-            object.__setattr__(self, "predictor_id", PredictorIdType(self.predictor_id))
-        if not isinstance(self.entropy_id, EntropyBackendIdType):
-            object.__setattr__(
-                self,
-                "entropy_id",
-                EntropyBackendIdType(self.entropy_id),
-            )
-        if not isinstance(self.context_model_id, ContextModelIdType):
-            object.__setattr__(
-                self,
-                "context_model_id",
-                ContextModelIdType(self.context_model_id),
-            )
-        if isinstance(self.model, Path):
-            object.__setattr__(self, "model", str(self.model))
-        elif self.model is not None and not isinstance(self.model, str):
-            raise TypeError(
-                f"model must be a string, pathlib.Path or None; got {type(self.model).__name__}."
-            )
-        if self.models_root is not None and not isinstance(self.models_root, Path):
-            raise TypeError(
-                f"models_root must be a pathlib.Path or None; "
-                f"got {type(self.models_root).__name__}."
-            )
+    @classmethod
+    def from_components(
+        cls,
+        predictor_id: str,
+        entropy_id: str,
+        context_model_id: str = CONTEXT_MODEL_ID,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+        model: str | Path | None = None,
+        models_root: Path | None = None,
+    ) -> SelectionKey:
+        """Normalize wire IDs and paths at the selection boundary into a trusted key."""
+        return cls(
+            predictor_id=PredictorIdType(predictor_id),
+            entropy_id=EntropyBackendIdType(entropy_id),
+            context_model_id=ContextModelIdType(context_model_id),
+            bit_depth=bit_depth,
+            model=_normalize_model(model),
+            models_root=_require_models_root(models_root),
+        )
 
     @classmethod
     def from_header(
@@ -104,7 +98,7 @@ class SelectionKey:
             entropy_id=header.entropy,
             context_model_id=header.context_model,
             bit_depth=header.bit_depth,
-            models_root=models_root,
+            models_root=_require_models_root(models_root),
             model_id=header.model_id,
             model_version=header.model_version,
             model_hash=header.model_hash,
@@ -142,10 +136,10 @@ class CompositionSession:
             ValueError: If a component ID is unknown/not wired, the bit depth
                 is unsupported, or entropy compatibility fails.
         """
-        selection = SelectionKey(
-            predictor_id=PredictorIdType(predictor_id),
-            entropy_id=EntropyBackendIdType(entropy_id),
-            context_model_id=ContextModelIdType(context_model_id),
+        selection = SelectionKey.from_components(
+            predictor_id,
+            entropy_id,
+            context_model_id,
             bit_depth=bit_depth,
             model=model,
             models_root=models_root,
@@ -265,10 +259,10 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
             validation fails.
     """
     active_session = session if session is not None else CompositionSession()
-    selection = SelectionKey(
-        predictor_id=PredictorIdType(predictor_id),
-        entropy_id=EntropyBackendIdType(entropy_id),
-        context_model_id=ContextModelIdType(context_model_id),
+    selection = SelectionKey.from_components(
+        predictor_id,
+        entropy_id,
+        context_model_id,
         bit_depth=bit_depth,
         model=model,
         models_root=models_root,
@@ -324,6 +318,24 @@ def decode_image(
         height=header.height,
         width=header.width,
     )
+
+
+def _normalize_model(model: str | Path | None) -> str | None:
+    if model is None:
+        return None
+    if isinstance(model, Path):
+        return str(model)
+    if isinstance(model, str):
+        return model
+    raise TypeError(f"model must be a string, pathlib.Path or None; got {type(model).__name__}.")
+
+
+def _require_models_root(models_root: Path | None) -> Path | None:
+    if models_root is not None and not isinstance(models_root, Path):
+        raise TypeError(
+            f"models_root must be a pathlib.Path or None; got {type(models_root).__name__}."
+        )
+    return models_root
 
 
 def _build_codec(selection: SelectionKey) -> Codec:

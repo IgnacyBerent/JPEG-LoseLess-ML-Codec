@@ -74,5 +74,6 @@ Decoder JSON rules:
 - All header, identifier, model reference, length, framing and CRC validation
   completes before any coder metadata or pixel decoding. Readers return the
   reconstructed coder metadata bytes and payload bytes only after validation.
-- Writers validate the constructed header, lengths and CRC before writing any
-  bytes.
+- Writers validate public arguments through the strict header schema before
+  constructing the trusted header value object, then validate the constructed
+  header, lengths and CRC before writing any bytes.
