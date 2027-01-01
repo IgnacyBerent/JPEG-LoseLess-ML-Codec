@@ -31,7 +31,7 @@ type CodecRegistryEntry = CodecFn | OwnCodecSpec
 CODECS: dict[str, CodecRegistryEntry] = {**BENCHMARK_CODECS, **OWN_CODECS}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PreparedOwnCodec:
     """A custom benchmark codec prepared once for a whole benchmark run."""
 

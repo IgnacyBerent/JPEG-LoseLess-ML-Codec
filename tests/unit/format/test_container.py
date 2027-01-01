@@ -2,11 +2,17 @@ import json
 import re
 import struct
 import zlib
+from dataclasses import FrozenInstanceError
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
+from jpg_compress.contracts import (
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import _encode_container
 from tests.factories import build_container_bytes, build_container_header
@@ -60,6 +66,82 @@ def _assert_rejects_many(
 ) -> None:
     for raw, message in cases:
         _assert_rejects_raw(tmp_path, raw, message)
+
+
+def test_container_header_normalizes_raw_wire_ids_and_is_frozen_slotted_passes() -> None:
+    header = ContainerHeader(
+        version=2,
+        width=4,
+        height=3,
+        channels=3,
+        bit_depth=8,
+        predictor="loco_i",
+        entropy="golomb_rice",
+        crc32=0,
+    )
+    assert header.predictor is PredictorIdType.LOCO_I
+    assert header.context_model is ContextModelIdType.SHARED_CAUSAL
+    assert header.entropy is EntropyBackendIdType.GOLOMB_RICE
+    assert header.predictor.value == "loco_i"
+    assert not hasattr(header, "__dict__")
+    with pytest.raises(FrozenInstanceError):
+        cast(Any, header).predictor = PredictorIdType.LINEAR
+
+    typed = ContainerHeader(
+        version=2,
+        width=4,
+        height=3,
+        channels=3,
+        bit_depth=8,
+        predictor=PredictorIdType.LINEAR,
+        context_model=ContextModelIdType.SHARED_CAUSAL,
+        entropy=EntropyBackendIdType.RANS,
+        crc32=0,
+        model_id="linear",
+        model_version="v1",
+        model_hash="a" * 64,
+    )
+    assert typed.predictor is PredictorIdType.LINEAR
+    assert typed.context_model is ContextModelIdType.SHARED_CAUSAL
+    assert typed.entropy is EntropyBackendIdType.RANS
+    assert not hasattr(typed, "__dict__")
+
+
+def test_container_header_rejects_invalid_wire_ids_with_value_error_fails() -> None:
+    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid PredictorIdType")):
+        ContainerHeader(
+            version=2,
+            width=4,
+            height=3,
+            channels=3,
+            bit_depth=8,
+            predictor="bogus",
+            entropy="rans",
+            crc32=0,
+        )
+    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid ContextModelIdType")):
+        ContainerHeader(
+            version=2,
+            width=4,
+            height=3,
+            channels=3,
+            bit_depth=8,
+            predictor="loco_i",
+            context_model="bogus",
+            entropy="rans",
+            crc32=0,
+        )
+    with pytest.raises(ValueError, match=re.escape("'bogus' is not a valid EntropyBackendIdType")):
+        ContainerHeader(
+            version=2,
+            width=4,
+            height=3,
+            channels=3,
+            bit_depth=8,
+            predictor="loco_i",
+            entropy="bogus",
+            crc32=0,
+        )
 
 
 def test_v2_container_roundtrip_deterministic_layout_and_absent_loco_model_fields_passes(
@@ -268,15 +350,15 @@ def test_write_rejects_invalid_input_before_creating_file_fails(tmp_path: Path, 
         cases = [
             (
                 {"predictor": "bogus"},
-                "Unknown container predictor ID 'bogus'; known IDs: loco_i, linear, gbdt, masked_cnn.",
+                "'bogus' is not a valid PredictorIdType",
             ),
             (
                 {"context_model": "bogus"},
-                "Unknown container context_model ID 'bogus'; known IDs: shared_causal.",
+                "'bogus' is not a valid ContextModelIdType",
             ),
             (
                 {"entropy": "bogus"},
-                "Unknown container entropy ID 'bogus'; known IDs: golomb_rice, range, rans.",
+                "'bogus' is not a valid EntropyBackendIdType",
             ),
         ]
         for component_overrides, message in cases:
@@ -547,37 +629,40 @@ def test_read_rejects_invalid_schema_fields_fails(tmp_path: Path, case: str) -> 
             ],
         )
     else:
-        component_cases = [
-            ("predictor", "", "expected a non-empty string; got ''"),
-            (
-                "predictor",
-                "bogus",
-                "Unknown container predictor ID 'bogus'; known IDs: loco_i, linear, gbdt, masked_cnn.",
-            ),
-            ("predictor", 3, "expected a non-empty string; got 3"),
-            ("context_model", "", "expected a non-empty string; got ''"),
-            (
-                "context_model",
-                "bogus",
-                "Unknown container context_model ID 'bogus'; known IDs: shared_causal.",
-            ),
-            ("context_model", None, "expected a non-empty string; got None"),
-            ("entropy", "", "expected a non-empty string; got ''"),
-            (
-                "entropy",
-                "bogus",
-                "Unknown container entropy ID 'bogus'; known IDs: golomb_rice, range, rans.",
-            ),
-            ("entropy", True, "expected a non-empty string; got True"),
+        enum_messages = {
+            "predictor": "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+            "context_model": "Input should be 'shared_causal'",
+            "entropy": "Input should be 'golomb_rice', 'range' or 'rans'",
+        }
+        component_cases: list[tuple[str, object, str]] = [
+            ("predictor", "", enum_messages["predictor"]),
+            ("predictor", "bogus", enum_messages["predictor"]),
+            ("context_model", "", enum_messages["context_model"]),
+            ("context_model", "bogus", enum_messages["context_model"]),
+            ("entropy", "", enum_messages["entropy"]),
+            ("entropy", "bogus", enum_messages["entropy"]),
         ]
+        for field, value in (
+            ("predictor", 3),
+            ("context_model", None),
+            ("entropy", True),
+        ):
+            component_cases.append(
+                (
+                    field,
+                    value,
+                    (
+                        "Value error, Wire enum ID must be a string or enum member; "
+                        f"got {type(value).__name__}."
+                    ),
+                )
+            )
         _assert_rejects_many(
             tmp_path,
             [
                 (
                     build_container_bytes(header_overrides={field: value}),
-                    f"Invalid container header: {field}: Value error, Invalid container {field}: {message}"
-                    if "Unknown" not in message
-                    else f"Invalid container header: {field}: Value error, {message}",
+                    f"Invalid container header: {field}: {message}",
                 )
                 for field, value, message in component_cases
             ],

@@ -76,7 +76,7 @@ class _HybridTokenDecoder(Protocol):
     def decode(self, token: int, sign: int = 0, mantissa: int = 0) -> int: ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ParsedCoderMetadata:
     context_model_id: str
     context_count: int

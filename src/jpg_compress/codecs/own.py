@@ -14,20 +14,36 @@ from pathlib import Path
 import numpy as np
 
 from jpg_compress.codecs.codec import Codec, EncodedPayload
-from jpg_compress.entropy.context import CONTEXT_MODEL_ID
+from jpg_compress.contracts import (
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 
 type EncodedImageWriter = Callable[[Path, np.ndarray, EncodedPayload], None]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class OwnCodecSpec:
     """Immutable benchmark configuration for one custom codec entry."""
 
-    predictor_id: str
-    entropy_id: str
-    context_model_id: str = CONTEXT_MODEL_ID
+    predictor_id: PredictorIdType
+    entropy_id: EntropyBackendIdType
+    context_model_id: ContextModelIdType = ContextModelIdType.SHARED_CAUSAL
     model: str | Path | None = None
     models_root: Path | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.predictor_id, PredictorIdType):
+            object.__setattr__(self, "predictor_id", PredictorIdType(self.predictor_id))
+        if not isinstance(self.entropy_id, EntropyBackendIdType):
+            object.__setattr__(self, "entropy_id", EntropyBackendIdType(self.entropy_id))
+        if not isinstance(self.context_model_id, ContextModelIdType):
+            object.__setattr__(
+                self,
+                "context_model_id",
+                ContextModelIdType(self.context_model_id),
+            )
 
 
 def encode_custom(

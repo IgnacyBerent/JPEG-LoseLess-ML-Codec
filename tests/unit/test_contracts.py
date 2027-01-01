@@ -241,6 +241,249 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
 
 
 @pytest.mark.parametrize(
+    ("schema", "payload", "enum_fields"),
+    [
+        (
+            ContainerHeaderSchema,
+            _container_header(),
+            {
+                "predictor": PredictorIdType.LOCO_I,
+                "context_model": ContextModelIdType.SHARED_CAUSAL,
+                "entropy": EntropyBackendIdType.RANS,
+            },
+        ),
+        (
+            CoderMetadataSchema,
+            _coder_metadata(),
+            {
+                "context_model_id": ContextModelIdType.SHARED_CAUSAL,
+                "mapper_id": MapperIdType.ZIGZAG,
+                "backend_id": EntropyBackendIdType.GOLOMB_RICE,
+            },
+        ),
+        (
+            GolombRiceMetadataSchema,
+            _golomb_rice_metadata(),
+            {
+                "backend_id": EntropyBackendIdType.GOLOMB_RICE,
+                "mapper_id": MapperIdType.ZIGZAG,
+            },
+        ),
+        (
+            ModelBundleMetadataSchema,
+            build_model_metadata(),
+            {"predictor": PredictorIdType.LINEAR},
+        ),
+        (
+            CompressRequest,
+            {
+                "input": Path("in"),
+                "output": Path("out"),
+                "predictor": "loco_i",
+                "entropy": "rans",
+            },
+            {
+                "predictor": PredictorIdType.LOCO_I,
+                "entropy": EntropyBackendIdType.RANS,
+            },
+        ),
+    ],
+    ids=[
+        "container-header",
+        "coder-metadata",
+        "golomb-rice-metadata",
+        "model-bundle",
+        "compress-request",
+    ],
+)
+def test_enum_contract_fields_accept_raw_wire_strings_and_enum_members_passes(
+    schema: type[BaseModel],
+    payload: dict[str, object],
+    enum_fields: dict[str, object],
+) -> None:
+    from_strings = schema.model_validate(payload)
+    from_enums = schema.model_validate(payload | enum_fields)
+    for field, member in enum_fields.items():
+        assert getattr(from_strings, field) is member
+        assert getattr(from_enums, field) is member
+
+
+@pytest.mark.parametrize(
+    ("schema", "payload", "fields"),
+    [
+        (
+            ContainerHeaderSchema,
+            _container_header(),
+            ("predictor", "context_model", "entropy"),
+        ),
+        (
+            CoderMetadataSchema,
+            _coder_metadata(),
+            ("context_model_id", "mapper_id", "backend_id"),
+        ),
+        (
+            GolombRiceMetadataSchema,
+            _golomb_rice_metadata(),
+            ("backend_id", "mapper_id"),
+        ),
+        (
+            ModelBundleMetadataSchema,
+            build_model_metadata(),
+            ("predictor",),
+        ),
+        (
+            CompressRequest,
+            {
+                "input": Path("in"),
+                "output": Path("out"),
+                "predictor": "loco_i",
+                "entropy": "rans",
+            },
+            ("predictor", "entropy"),
+        ),
+    ],
+    ids=[
+        "container-header",
+        "coder-metadata",
+        "golomb-rice-metadata",
+        "model-bundle",
+        "compress-request",
+    ],
+)
+@pytest.mark.parametrize(
+    "invalid",
+    [b"loco_i", bytearray(b"loco_i"), 3, True, None],
+    ids=["bytes", "bytearray", "int", "bool", "none"],
+)
+def test_enum_contract_fields_reject_non_string_non_enum_inputs_with_guard_error_fails(
+    schema: type[BaseModel],
+    payload: dict[str, object],
+    fields: tuple[str, ...],
+    invalid: object,
+) -> None:
+    expected_message = (
+        f"Value error, Wire enum ID must be a string or enum member; got {type(invalid).__name__}."
+    )
+    for field in fields:
+        with pytest.raises(ValidationError) as exc_info:
+            schema.model_validate(payload | {field: invalid})
+        errors = exc_info.value.errors()
+        assert len(errors) == 1
+        assert tuple(errors[0]["loc"]) == (field,)
+        assert errors[0]["type"] == "value_error"
+        assert errors[0]["msg"] == expected_message
+
+
+@pytest.mark.parametrize(
+    ("schema", "payload", "field", "message"),
+    [
+        (
+            ContainerHeaderSchema,
+            _container_header(),
+            "predictor",
+            "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+        ),
+        (
+            ContainerHeaderSchema,
+            _container_header(),
+            "context_model",
+            "Input should be 'shared_causal'",
+        ),
+        (
+            ContainerHeaderSchema,
+            _container_header(),
+            "entropy",
+            "Input should be 'golomb_rice', 'range' or 'rans'",
+        ),
+        (
+            CoderMetadataSchema,
+            _coder_metadata(),
+            "context_model_id",
+            "Input should be 'shared_causal'",
+        ),
+        (
+            CoderMetadataSchema,
+            _coder_metadata(),
+            "mapper_id",
+            "Input should be 'zigzag' or 'hybrid_token'",
+        ),
+        (
+            CoderMetadataSchema,
+            _coder_metadata(),
+            "backend_id",
+            "Input should be 'golomb_rice', 'range' or 'rans'",
+        ),
+        (
+            GolombRiceMetadataSchema,
+            _golomb_rice_metadata(),
+            "backend_id",
+            "Input should be 'golomb_rice', 'range' or 'rans'",
+        ),
+        (
+            GolombRiceMetadataSchema,
+            _golomb_rice_metadata(),
+            "mapper_id",
+            "Input should be 'zigzag' or 'hybrid_token'",
+        ),
+        (
+            ModelBundleMetadataSchema,
+            build_model_metadata(),
+            "predictor",
+            "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+        ),
+        (
+            CompressRequest,
+            {
+                "input": Path("in"),
+                "output": Path("out"),
+                "predictor": "loco_i",
+                "entropy": "rans",
+            },
+            "predictor",
+            "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
+        ),
+        (
+            CompressRequest,
+            {
+                "input": Path("in"),
+                "output": Path("out"),
+                "predictor": "loco_i",
+                "entropy": "rans",
+            },
+            "entropy",
+            "Input should be 'golomb_rice', 'range' or 'rans'",
+        ),
+    ],
+    ids=[
+        "container-predictor",
+        "container-context-model",
+        "container-entropy",
+        "coder-context-model",
+        "coder-mapper",
+        "coder-backend",
+        "golomb-rice-backend",
+        "golomb-rice-mapper",
+        "model-bundle-predictor",
+        "compress-predictor",
+        "compress-entropy",
+    ],
+)
+def test_enum_contract_fields_reject_unknown_values_with_native_enum_error_fails(
+    schema: type[BaseModel],
+    payload: dict[str, object],
+    field: str,
+    message: str,
+) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        schema.model_validate(payload | {field: "bogus"})
+    errors = exc_info.value.errors()
+    assert len(errors) == 1
+    assert tuple(errors[0]["loc"]) == (field,)
+    assert errors[0]["type"] == "enum"
+    assert errors[0]["msg"] == message
+
+
+@pytest.mark.parametrize(
     ("schema", "payload", "location", "fragment"),
     [
         (
@@ -270,7 +513,7 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
                 "entropy": "rans",
             },
             "predictor",
-            "Unknown compress predictor ID 'bogus'",
+            "Input should be 'loco_i', 'linear', 'gbdt' or 'masked_cnn'",
         ),
         (
             CompressRequest,
@@ -281,7 +524,7 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
                 "entropy": "bogus",
             },
             "entropy",
-            "Unknown compress entropy ID 'bogus'",
+            "Input should be 'golomb_rice', 'range' or 'rans'",
         ),
         (
             CompressRequest,

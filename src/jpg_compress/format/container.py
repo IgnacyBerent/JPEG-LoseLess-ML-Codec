@@ -11,13 +11,19 @@ checks, with no predictor or entropy implementation logic.
 import json
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, cast
 
 from pydantic import ValidationError
 
-from jpg_compress.contracts import ContainerHeaderSchema, format_validation_error
+from jpg_compress.contracts import (
+    ContainerHeaderSchema,
+    ContextModelIdType,
+    EntropyBackendIdType,
+    PredictorIdType,
+    format_validation_error,
+)
 
 MAGIC: Final = b"MJPG"
 VERSION: Final = 2
@@ -47,12 +53,13 @@ class _JsonConstantError(ValueError):
     pass
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, slots=True)
 class ContainerHeader:
     """Validated metadata of a version 2 ``.mjc`` container.
 
     Field meanings, ranges and model-reference rules follow C-ADR-0003; values
-    are validated before construction from external bytes.
+    are validated before construction from external bytes. Component IDs use
+    the stable wire enums while remaining plain strings in JSON output.
     """
 
     version: int
@@ -60,9 +67,9 @@ class ContainerHeader:
     height: int
     channels: int
     bit_depth: int
-    predictor: str
-    context_model: str
-    entropy: str
+    predictor: PredictorIdType
+    context_model: ContextModelIdType
+    entropy: EntropyBackendIdType
     model_id: str | None
     model_version: str | None
     model_hash: str | None
@@ -70,6 +77,7 @@ class ContainerHeader:
     payload_length: int
     crc32: int
     extra: dict[str, object] | None
+    _coder_metadata: bytes = field(init=False, repr=False, compare=False)
 
     def __init__(  # noqa: PLR0913, PLR0917 - fields mirror the container header
         self,
@@ -96,9 +104,23 @@ class ContainerHeader:
         object.__setattr__(self, "height", height)
         object.__setattr__(self, "channels", channels)
         object.__setattr__(self, "bit_depth", bit_depth)
-        object.__setattr__(self, "predictor", predictor)
-        object.__setattr__(self, "context_model", context_model)
-        object.__setattr__(self, "entropy", entropy)
+        object.__setattr__(
+            self,
+            "predictor",
+            predictor if isinstance(predictor, PredictorIdType) else PredictorIdType(predictor),
+        )
+        object.__setattr__(
+            self,
+            "context_model",
+            context_model
+            if isinstance(context_model, ContextModelIdType)
+            else ContextModelIdType(context_model),
+        )
+        object.__setattr__(
+            self,
+            "entropy",
+            entropy if isinstance(entropy, EntropyBackendIdType) else EntropyBackendIdType(entropy),
+        )
         object.__setattr__(self, "model_id", model_id)
         object.__setattr__(self, "model_version", model_version)
         object.__setattr__(self, "model_hash", model_hash)
@@ -111,7 +133,7 @@ class ContainerHeader:
     @property
     def coder_metadata(self) -> bytes:
         """Return coder metadata bytes reconstructed from the metadata section."""
-        return cast(bytes, getattr(self, "_coder_metadata", b""))
+        return self._coder_metadata
 
 
 def write_container(  # noqa: PLR0913 - fields mirror the container header
@@ -318,9 +340,9 @@ def _header_from_schema(schema: ContainerHeaderSchema) -> ContainerHeader:
         height=schema.height,
         channels=schema.channels,
         bit_depth=schema.bit_depth,
-        predictor=schema.predictor.value,
-        context_model=schema.context_model.value,
-        entropy=schema.entropy.value,
+        predictor=schema.predictor,
+        context_model=schema.context_model,
+        entropy=schema.entropy,
         model_id=schema.model_id,
         model_version=schema.model_version,
         model_hash=schema.model_hash,

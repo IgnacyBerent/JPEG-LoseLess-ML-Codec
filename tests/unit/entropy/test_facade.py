@@ -1250,9 +1250,15 @@ def test_start_decoder_rejects_malformed_invalid_and_non_bytes_metadata_fails(ca
             ),
             (
                 lambda m: m.__setitem__("context_model_id", "other"),
-                "Unknown entropy coder metadata context_model_id ID 'other'",
+                "Invalid entropy coder metadata: context_model_id: Input should be 'shared_causal'",
             ),
-            (lambda m: m.__setitem__("context_model_id", 3), "expected a non-empty string"),
+            (
+                lambda m: m.__setitem__("context_model_id", 3),
+                (
+                    "Invalid entropy coder metadata: context_model_id: "
+                    "Value error, Wire enum ID must be a string or enum member; got int."
+                ),
+            ),
             (
                 lambda m: m.__setitem__("context_model_config", "invalid"),
                 "Input should be a valid dictionary or instance of ContextModelConfigSchema",
@@ -1271,11 +1277,14 @@ def test_start_decoder_rejects_malformed_invalid_and_non_bytes_metadata_fails(ca
             ),
             (
                 lambda m: m.__setitem__("mapper_id", "bogus"),
-                "Unknown entropy coder metadata mapper_id ID 'bogus'",
+                "Invalid entropy coder metadata: mapper_id: Input should be 'zigzag' or 'hybrid_token'",
             ),
             (
                 lambda m: m.__setitem__("backend_id", "bogus"),
-                "Unknown entropy coder metadata backend_id ID 'bogus'",
+                (
+                    "Invalid entropy coder metadata: backend_id: "
+                    "Input should be 'golomb_rice', 'range' or 'rans'"
+                ),
             ),
             (
                 lambda m: m.update({"backend_id": RANS_BACKEND_ID, "mapper_id": ZIGZAG_MAPPER_ID}),
