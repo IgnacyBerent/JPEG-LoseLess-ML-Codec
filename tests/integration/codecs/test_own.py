@@ -4,6 +4,12 @@ import numpy as np
 import pytest
 
 from jpg_compress.cli.application import compress_file, decompress_file
+from jpg_compress.contracts import (
+    CompressRequest,
+    DecompressRequest,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.format import read_container
 from jpg_compress.utils.images import read_ppm
 from tests.factories import DEFAULT_SEED, build_image, write_ppm
@@ -16,10 +22,12 @@ def test_loco_i_golomb_rice_file_roundtrip_is_lossless_v2_passes(tmp_path: Path)
     container = tmp_path / "image.mjc"
 
     compress_file(
-        source_ppm,
-        container,
-        predictor="loco_i",
-        entropy="golomb_rice",
+        CompressRequest(
+            input=source_ppm,
+            output=container,
+            predictor=PredictorIdType.LOCO_I,
+            entropy=EntropyBackendIdType.GOLOMB_RICE,
+        )
     )
 
     header, payload = read_container(container)
@@ -36,14 +44,16 @@ def test_loco_i_golomb_rice_file_roundtrip_is_lossless_v2_passes(tmp_path: Path)
     assert container.stat().st_size == len(container.read_bytes())
 
     output_ppm = tmp_path / "decoded.ppm"
-    decompress_file(container, output_ppm)
+    decompress_file(DecompressRequest(input=container, output=output_ppm))
     np.testing.assert_array_equal(read_ppm(output_ppm), image)
 
     second_container = tmp_path / "second.mjc"
     compress_file(
-        source_ppm,
-        second_container,
-        predictor="loco_i",
-        entropy="golomb_rice",
+        CompressRequest(
+            input=source_ppm,
+            output=second_container,
+            predictor=PredictorIdType.LOCO_I,
+            entropy=EntropyBackendIdType.GOLOMB_RICE,
+        )
     )
     assert second_container.read_bytes() == container.read_bytes()

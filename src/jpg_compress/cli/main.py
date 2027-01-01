@@ -72,13 +72,7 @@ def main(argv: list[str] | None = None) -> None:
             )
         except ValidationError as exc:
             parser.error(f"Invalid compress request: {format_validation_error(exc)}")
-        compress_file(
-            request.input,
-            request.output,
-            predictor=request.predictor.value,
-            entropy=request.entropy.value,
-            model=str(request.model_path) if request.model_path is not None else None,
-        )
+        compress_file(request)
     elif args.command == "decompress":
         try:
             decompress_request = DecompressRequest(
@@ -87,7 +81,7 @@ def main(argv: list[str] | None = None) -> None:
             )
         except ValidationError as exc:
             parser.error(f"Invalid decompress request: {format_validation_error(exc)}")
-        decompress_file(decompress_request.input, decompress_request.output)
+        decompress_file(decompress_request)
     elif args.command == "benchmark":
         try:
             benchmark_request = BenchmarkRequest(
@@ -97,11 +91,7 @@ def main(argv: list[str] | None = None) -> None:
             )
         except ValidationError as exc:
             parser.error(f"Invalid benchmark request: {format_validation_error(exc)}")
-        run_benchmark(
-            benchmark_request.folder,
-            benchmark_request.out,
-            limit=benchmark_request.limit,
-        )
+        run_benchmark(benchmark_request)
 
 
 class _CallableCliModule(ModuleType):

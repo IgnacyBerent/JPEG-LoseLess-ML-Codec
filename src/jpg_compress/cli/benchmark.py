@@ -13,7 +13,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from pydantic import ValidationError
 
 from jpg_compress.cli.composition import (
     CompositionSession,
@@ -23,7 +22,7 @@ from jpg_compress.cli.composition import (
 from jpg_compress.codecs import BENCHMARK_CODECS, OWN_CODECS, CodecFn
 from jpg_compress.codecs.codec import Codec, EncodedPayload
 from jpg_compress.codecs.own import OwnCodecSpec, encode_custom
-from jpg_compress.contracts import BenchmarkRequest, format_validation_error
+from jpg_compress.contracts import BenchmarkRequest
 from jpg_compress.utils.images import get_png_dimensions, png_to_ppm, read_ppm
 from jpg_compress.utils.process import check_dependencies
 
@@ -122,23 +121,19 @@ def benchmark_image(
     return rows
 
 
-def run_benchmark(folder: Path, out: Path, *, limit: int | None = None) -> pd.DataFrame:
-    """Run the benchmark matrix over sorted PNG files in ``folder``.
+def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
+    """Run the benchmark matrix over sorted PNG files in the requested folder.
 
     Args:
-        folder: Directory containing PNG files.
-        out: Destination CSV path.
-        limit: Optional maximum number of PNG files.
+        request: Validated benchmark request supplying folder, output CSV path
+            and optional PNG file limit.
 
     Returns:
         DataFrame containing all benchmark rows.
     """
-    try:
-        request = BenchmarkRequest(folder=folder, out=out, limit=limit)
-    except ValidationError as exc:
-        print(f"Invalid benchmark request: {format_validation_error(exc)}", file=sys.stderr)
-        sys.exit(1)
-    folder, out, limit = request.folder, request.out, request.limit
+    folder = request.folder
+    out = request.out
+    limit = request.limit
     check_dependencies()
 
     png_files = sorted(folder.glob("*.png"))

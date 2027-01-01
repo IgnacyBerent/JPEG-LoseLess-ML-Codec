@@ -5,6 +5,7 @@ from pytest_mock import MockerFixture
 
 from jpg_compress.cli import application as application_module
 from jpg_compress.cli.application import compress_file
+from jpg_compress.contracts import CompressRequest, EntropyBackendIdType, PredictorIdType
 
 
 def test_compress_file_rejects_explicit_model_for_loco_i_before_file_or_codec_work_fails(
@@ -25,11 +26,13 @@ def test_compress_file_rejects_explicit_model_for_loco_i_before_file_or_codec_wo
 
     with pytest.raises(ValueError, match="requires no model"):
         compress_file(
-            source,
-            output,
-            predictor="loco_i",
-            entropy="golomb_rice",
-            model="models/linear/v1",
+            CompressRequest(
+                input=source,
+                output=output,
+                predictor=PredictorIdType.LOCO_I,
+                entropy=EntropyBackendIdType.GOLOMB_RICE,
+                model_path=Path("models/linear/v1"),
+            )
         )
 
     read_image.assert_not_called()

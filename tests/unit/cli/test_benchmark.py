@@ -11,6 +11,7 @@ from jpg_compress.cli.composition import CompositionSession, SelectionKey, decod
 from jpg_compress.cli.main import build_parser
 from jpg_compress.codecs import BENCHMARK_CODECS, OWN_CODECS, OwnCodecSpec, own as own_module
 from jpg_compress.codecs.codec import Codec, EncodedPayload
+from jpg_compress.contracts import BenchmarkRequest
 from jpg_compress.format import read_container
 from tests.factories import DEFAULT_SEED, build_image
 
@@ -217,7 +218,7 @@ def test_benchmark_parser_and_limit_selection_passes(
     monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
     monkeypatch.setattr(benchmark_module, "benchmark_image", fake_benchmark_image)
     out = tmp_path / "out.csv"
-    df = benchmark_module.run_benchmark(tmp_path, out, limit=2)
+    df = benchmark_module.run_benchmark(BenchmarkRequest(folder=tmp_path, out=out, limit=2))
     assert calls == ["01.png", "02.png"]
     assert list(df["file"]) == ["01.png", "02.png"]
     assert out.is_file()
@@ -253,7 +254,7 @@ def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_co
     monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
     monkeypatch.setattr(benchmark_module, "CompositionSession", make_session)
     monkeypatch.setattr(benchmark_module, "benchmark_image", fake_benchmark_image)
-    df = benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv")
+    df = benchmark_module.run_benchmark(BenchmarkRequest(folder=tmp_path, out=tmp_path / "out.csv"))
     assert len(sessions) == 1
     assert events == ["session", "prepare", "image", "image"]
     assert len(seen_prepared) == 2
@@ -262,8 +263,8 @@ def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_co
     assert list(df["file"]) == ["01.png", "02.png"]
 
 
-@pytest.mark.parametrize("case", ["non-positive-limit", "limit-exceeds-count", "no-png-files"])
-def test_run_benchmark_rejects_invalid_limit_and_missing_images_fails(
+@pytest.mark.parametrize("case", ["limit-exceeds-count", "no-png-files"], ids=lambda case: case)
+def test_run_benchmark_rejects_limit_exceeding_count_and_missing_images_fails(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -283,20 +284,17 @@ def test_run_benchmark_rejects_invalid_limit_and_missing_images_fails(
     monkeypatch.setattr(benchmark_module, "benchmark_image", fail_if_called)
     if case == "no-png-files":
         with pytest.raises(SystemExit) as exc_info:
-            benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv")
+            benchmark_module.run_benchmark(
+                BenchmarkRequest(folder=tmp_path, out=tmp_path / "out.csv")
+            )
         assert exc_info.value.code == 1
         assert "Nie znaleziono plików .png" in capsys.readouterr().err
         return
     for name in ("01.png", "02.png"):
         (tmp_path / name).write_bytes(b"")
-    if case == "non-positive-limit":
-        for limit in (0, -1):
-            with pytest.raises(SystemExit) as exc_info:
-                benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=limit)
-            assert exc_info.value.code == 1
-            assert "greater than 0" in capsys.readouterr().err
-    else:
-        with pytest.raises(SystemExit) as exc_info:
-            benchmark_module.run_benchmark(tmp_path, tmp_path / "out.csv", limit=3)
-        assert exc_info.value.code == 1
-        assert "exceeds the number of PNG files (2)" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc_info:
+        benchmark_module.run_benchmark(
+            BenchmarkRequest(folder=tmp_path, out=tmp_path / "out.csv", limit=3)
+        )
+    assert exc_info.value.code == 1
+    assert "exceeds the number of PNG files (2)" in capsys.readouterr().err
