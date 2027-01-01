@@ -50,20 +50,9 @@ class Codec:
         """Bind explicit trusted collaborators and validate the supported bit depth.
 
         Raises:
-            TypeError: If a collaborator does not implement its trusted protocol.
             ValueError: If ``bit_depth`` is unsupported.
         """
         self._bit_depth = validate_bit_depth(bit_depth)
-        if not isinstance(predictor, TrustedPredictor):
-            raise TypeError(
-                "predictor must implement the TrustedPredictor protocol; "
-                "adapt public predictors explicitly before constructing Codec."
-            )
-        if not isinstance(entropy, TrustedEntropyCoder):
-            raise TypeError(
-                "entropy must implement the TrustedEntropyCoder protocol; "
-                "adapt public entropy coders explicitly before constructing Codec."
-            )
         self._predictor = predictor
         self._entropy = entropy
         self._stream_lock = Lock()

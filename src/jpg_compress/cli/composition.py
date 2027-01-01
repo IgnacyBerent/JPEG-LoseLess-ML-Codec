@@ -10,7 +10,7 @@ codec boundary.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, cast
 
 import numpy as np
 
@@ -20,12 +20,12 @@ from jpg_compress.contracts import (
     EntropyBackendIdType,
     PredictorIdType,
 )
-from jpg_compress.entropy.base import EntropyCoder, TrustedEntropyCoder
+from jpg_compress.entropy.base import TrustedEntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
-from jpg_compress.predictors.base import Predictor, TrustedPredictor
+from jpg_compress.predictors.base import TrustedPredictor
 from jpg_compress.predictors.registry import (
     LOCO_I_ID,
     get_predictor_descriptor,
@@ -138,8 +138,7 @@ class CompositionSession:
         Returns the cached prepared ``Codec`` for the immutable selection key.
 
         Raises:
-            TypeError: If ``models_root`` is not a ``Path`` or a component
-                fails protocol verification.
+            TypeError: If ``models_root`` is not a ``Path``.
             ValueError: If a component ID is unknown/not wired, the bit depth
                 is unsupported, or entropy compatibility fails.
         """
@@ -161,7 +160,6 @@ class CompositionSession:
         :meth:`prepare_for_header`.
 
         Raises:
-            TypeError: If a resolved component fails protocol verification.
             ValueError: If the selection has unknown/not-wired IDs, unsupported
                 bit depth, incompatible entropy components or unsupported model
                 input.
@@ -182,7 +180,6 @@ class CompositionSession:
         stream entry.
 
         Raises:
-            TypeError: If a resolved component fails protocol verification.
             ValueError: If the header selects unknown/not-wired component IDs,
                 unsupported bit depth or incompatible entropy components.
         """
@@ -262,8 +259,8 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
         session: Optional owning session for one-shot or reused encoding.
 
     Raises:
-        TypeError: If ``image`` is not a NumPy array, ``models_root`` is not a
-            ``Path`` or a component fails protocol verification.
+        TypeError: If ``image`` is not a NumPy array or ``models_root`` is not a
+            ``Path``.
         ValueError: If component resolution, image validation or container
             validation fails.
     """
@@ -408,21 +405,12 @@ def _load_model_bundle(_selection: SelectionKey) -> object | None:
 
 def _build_predictor(predictor_id: str, bundle: object | None) -> TrustedPredictor:
     predictor = get_predictor_factory(predictor_id)(bundle=bundle)
-    if not isinstance(predictor, Predictor):
-        raise TypeError(
-            f"Resolved predictor for {str(predictor_id)!r} does not implement the Predictor protocol."
-        )
     if predictor.predictor_id != predictor_id:
         raise ValueError(
             f"Resolved predictor ID {predictor.predictor_id!r} does not match "
             f"requested predictor ID {str(predictor_id)!r}."
         )
-    if not isinstance(predictor, TrustedPredictor):
-        raise TypeError(
-            f"Resolved predictor for {str(predictor_id)!r} does not implement the "
-            "trusted Predictor protocol."
-        )
-    return predictor
+    return cast(TrustedPredictor, predictor)
 
 
 def _build_context_model(context_model_id: str) -> ContextModel:
@@ -447,20 +435,9 @@ def _build_entropy(entropy_id: str, context_model: ContextModel) -> TrustedEntro
     from jpg_compress.entropy.golomb_rice import GolombRiceBackend  # noqa: PLC0415
     from jpg_compress.entropy.mappers import ZigzagMapper  # noqa: PLC0415
 
-    entropy = EntropyCoderFacade(
+    return EntropyCoderFacade(
         ZigzagMapper(),
         context_model,
         GolombRiceBackend(),
         bias_correction=False,
     )
-    if not isinstance(entropy, EntropyCoder):
-        raise TypeError(
-            f"Resolved entropy coder for {str(entropy_id)!r} does not implement the "
-            "EntropyCoder protocol."
-        )
-    if not isinstance(entropy, TrustedEntropyCoder):
-        raise TypeError(
-            f"Resolved entropy coder for {str(entropy_id)!r} does not implement the "
-            "trusted EntropyCoder protocol."
-        )
-    return entropy

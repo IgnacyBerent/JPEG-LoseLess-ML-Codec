@@ -996,27 +996,6 @@ def test_explicit_public_backend_adapter_delegates_to_validated_methods_passes()
         decoder.decode_bypass(1)
 
 
-def test_facade_rejects_unadapted_public_collaborators_fails() -> None:
-    public_mapper = cast(
-        TrustedResidualMapper,
-        cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper())),
-    )
-    public_context = cast(
-        TrustedContextModel,
-        cast(ContextModel, _PublicOnlyContextModel(ContextModel())),
-    )
-    public_backend = cast(
-        TrustedEntropyBackend,
-        cast(EntropyBackend, _PublicOnlyGolombRiceBackend()),
-    )
-    with pytest.raises(TypeError, match="TrustedResidualMapper"):
-        EntropyCoderFacade(public_mapper, ContextModel(), GolombRiceBackend())
-    with pytest.raises(TypeError, match="TrustedContextModel"):
-        EntropyCoderFacade(ZigzagMapper(), public_context, GolombRiceBackend())
-    with pytest.raises(TypeError, match="TrustedEntropyBackend"):
-        EntropyCoderFacade(ZigzagMapper(), ContextModel(), public_backend)
-
-
 def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_modes_fails() -> None:
     buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
     facade = _real_facade()

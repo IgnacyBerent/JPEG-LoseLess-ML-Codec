@@ -464,24 +464,6 @@ def test_explicit_public_adapters_delegate_to_validated_public_methods_passes() 
     ]
 
 
-def test_codec_rejects_collaborators_without_trusted_protocols_fails() -> None:
-    predictor = _StubPredictor()
-    entropy = _StubEntropy()
-    assert not isinstance(predictor, TrustedPredictor)
-    assert not isinstance(entropy, TrustedEntropyCoder)
-
-    with pytest.raises(TypeError, match="predictor must implement the TrustedPredictor protocol"):
-        Codec(
-            cast(TrustedPredictor, predictor),
-            PublicEntropyCoderAdapter(entropy),
-        )
-    with pytest.raises(TypeError, match="entropy must implement the TrustedEntropyCoder protocol"):
-        Codec(
-            PublicPredictorAdapter(predictor),
-            cast(TrustedEntropyCoder, entropy),
-        )
-
-
 def test_codec_with_injected_stubs_performs_no_io_or_concrete_construction_passes(
     mocker: MockerFixture,
 ) -> None:
