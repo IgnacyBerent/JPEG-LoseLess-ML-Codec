@@ -1,14 +1,17 @@
 # Coding standards
 
-The normative conventions for the lossless image codec. Architectural context
-and rationale live in the [architecture decision records](../adr/README.md);
-this document is the day-to-day rules that keep those decisions true.
+The normative conventions for the lossless image codec. Architectural decisions
+and their context/rationale live in the
+[architecture decision records](../adr/README.md); exact wire formats, JSON
+schemas, formulas and algorithm contracts live in
+[specifications](../specs/README.md); this document is the day-to-day rules
+that keep those decisions true.
 
 Rules name concepts and contracts, not specific files or symbols. When a rule
 and the code disagree, the rule wins — change one of them deliberately. Modules
 implementing an ADR decision cite the governing ADR ID in their module docstring;
 standards, tickets and other Markdown use relative links with the ADR ID as link
-text and never duplicate ADR rationale.
+text and never duplicate ADR rationale or spec details.
 
 ## Enforcement
 
@@ -106,7 +109,9 @@ module docstring.
 ## 3. Causal access and shared traversal
 
 The codec implements the causality contract of
-[C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md):
+[C-ADR-0002](../adr/core/C0002-causal-traversal-and-channel-order.md) with
+normative offsets, boundary fallback and buffer layout in
+[causal-traversal.md](../specs/causal-traversal.md):
 
 - Traverse pixels in raster order (row by row, left to right) and channels
   progressively **G -> R -> B**.
@@ -128,7 +133,9 @@ The codec implements the causality contract of
 ## 4. Deterministic integer and fixed-point inference
 
 Deployed inference implements
-[C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md):
+[C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md) with
+normative rounding, saturation and overflow rules in
+[fixedpoint-and-predictor-contracts.md](../specs/fixedpoint-and-predictor-contracts.md):
 
 - Predictions use the deterministic integer rule
   `clamp(round_integer(prediction), 0, (1 << bit_depth) - 1)` with a shared,
@@ -150,7 +157,10 @@ Deployed inference implements
 Container and artifact rules implement
 [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md),
 [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md) and
-[P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md):
+[P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), with the
+normative byte/JSON layout in
+[container-format.md](../specs/container-format.md) and coder metadata schema in
+[entropy-coders.md](../specs/entropy-coders.md):
 
 - Store stable component IDs plus model artifact ID/version/content hash in the
   container header; validate them before decoding and fail clearly on mismatch.
@@ -180,7 +190,8 @@ Container and artifact rules implement
 - **Constructor dependency injection.** The codec receives `Predictor` and
   `EntropyCoder`; the entropy facade receives its `ResidualMapper`,
   `ContextModel` and `EntropyBackend`; per the [C-ADR-0001](../adr/core/C0001-codec-dependency-injection.md)
-  and [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md) contracts.
+  and [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md) contracts and the
+  [entropy-coders specification](../specs/entropy-coders.md).
   Components never construct each other, read globals or import concrete
   siblings. Only the composition root builds the object graph.
 - **SOLID without ceremony.** Depend on the collaborator you call, not a global.
@@ -230,17 +241,22 @@ reference functions last.
 
 ## 9. Self-documenting code, comments and docstrings
 
-- **Types, names and atomic helpers document the code.** If a comment explains
-  what the next line does, delete it and rename the line.
-- **Comments state the why only:** format constraints, causal-safety rationale,
-  numeric tie-breaking/rounding choices, protocol quirks, boundary cases and
-  deliberate deviations. Long adversarial-analysis comments that record
-  reasoning the code cannot express are encouraged.
+- **Types, names and atomic helpers document the code.** Prefer a clear name or
+  helper over a comment that merely narrates the next line.
+- **Comments explain non-obvious local operations and the why:** format
+  constraints, causal-safety rationale, numeric tie-breaking/rounding choices,
+  protocol quirks, boundary cases, deliberate deviations, and the local meaning
+  of otherwise opaque operations such as bit shifts, masks, packed fields and
+  accumulator rescaling (for example, that a shift scales by `2**bits` or a
+  mask extracts low bits). Keep them local and behavior-stable; do not restate
+  whole algorithms or normative formulas from
+  [specifications](../specs/README.md). Long adversarial-analysis comments that
+  record reasoning the code cannot express are encouraged.
 - **Docstrings follow [docstrings.md](docstrings.md).** Cover the public
   contract and non-obvious behaviour, never the signature, filename or step
   numbers. A module implementing an ADR decision cites its governing ADR ID in
-  the module docstring; docs, tickets and standards link ADRs relatively and do
-  not duplicate their rationale.
+  the module docstring; docs, tickets and standards link ADRs and specs
+  relatively and do not duplicate their rationale or details.
 - **No dead or commented-out code, no debug prints or `breakpoint`.** Print is
   allowed only in the CLI/benchmark entry modules excluded by `ruff.toml`. A
   `TODO` references a tracked ticket.
@@ -263,13 +279,15 @@ reference functions last.
     interfaces; classes only where state or lifecycle exists.
 08. Header order and step-down rule respected; no smell indicator crossed
     without a reason.
-09. Comments explain why; docstrings are Google-style contracts; ADR rationale
-    is linked, not duplicated.
+09. Comments explain the why and non-obvious local operations; docstrings are
+    Google-style contracts; ADR rationale and spec details are linked, not
+    duplicated.
 10. Formatting, linting, type checks, static scans and unit tests pass; add
     integration coverage where real tools, datasets, models or CLI roundtrips
     are involved.
 
 Architectural decisions and their rationale live in the
-[ADR index](../adr/README.md). Follow-up gaps and known debt are tracked in
-tickets (use `docs/tickets/` when the project has a ticket tree) rather than
-described as permanent exceptions here.
+[ADR index](../adr/README.md); normative formats, schemas and formulas live in
+the [specifications index](../specs/README.md). Follow-up gaps and known debt
+are tracked in tickets (use `docs/tickets/` when the project has a ticket tree)
+rather than described as permanent exceptions here.

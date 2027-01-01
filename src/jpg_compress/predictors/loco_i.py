@@ -151,6 +151,7 @@ def _predict_pixel_trusted(
     bit_depth: int,
 ) -> int:
     channel, row, col = cursor
+    # Midpoint fallback shared with the causal pixel helper.
     fallback = 1 << (bit_depth - 1)
     left, north, north_west, _north_east = extract_causal_quad_trusted(
         buffer,

@@ -98,6 +98,7 @@ class ContextModel:
     ) -> int:
         """Compute a context for a codec-validated buffer, cursor and bit depth."""
         channel, row, col = cursor
+        # Midpoint of the unsigned sample range, used for out-of-bounds neighbors.
         fallback = 1 << (bit_depth - 1)
         left, north, north_west, north_east = extract_causal_quad_trusted(
             buffer,
@@ -163,6 +164,7 @@ class ContextModel:
         self._bias_sums[context_value] += residual
         self._bias_counts[context_value] += 1
         if self._bias_counts[context_value] >= BIAS_RESCALE_THRESHOLD:
+            # Halve accumulated sum and count to keep the running mean adaptive.
             self._bias_sums[context_value] = round_div(self._bias_sums[context_value], 2)
             self._bias_counts[context_value] = max(1, self._bias_counts[context_value] // 2)
 
@@ -233,6 +235,7 @@ def compute_context_plane(
     q1 = _quantize_gradient_plane(north_east - north)
     q2 = _quantize_gradient_plane(north - north_west)
     q3 = _quantize_gradient_plane(north_west - left)
+    # Mixed-radix packing of three ternary gradients into 27 context IDs.
     context = (q1 + 1) * 9 + (q2 + 1) * 3 + (q3 + 1)
     return np.asarray(context, dtype=np.int64)
 
@@ -250,6 +253,7 @@ def context_from_neighbors(
     q1 = -1 if d1 < -GRADIENT_DEAD_ZONE else (1 if d1 > GRADIENT_DEAD_ZONE else 0)
     q2 = -1 if d2 < -GRADIENT_DEAD_ZONE else (1 if d2 > GRADIENT_DEAD_ZONE else 0)
     q3 = -1 if d3 < -GRADIENT_DEAD_ZONE else (1 if d3 > GRADIENT_DEAD_ZONE else 0)
+    # Mixed-radix packing of three ternary gradients into 27 context IDs.
     return (q1 + 1) * 9 + (q2 + 1) * 3 + (q3 + 1)
 
 

@@ -84,6 +84,7 @@ class ImageSpec:
                 f"Image dimensions must be positive; got ({self.height}, {self.width})."
             )
         validate_bit_depth(self.bit_depth)
+        # Largest sample value and the midpoint fallback for this bit depth.
         object.__setattr__(self, "max_sample", (1 << self.bit_depth) - 1)
         object.__setattr__(self, "fallback", 1 << (self.bit_depth - 1))
 
@@ -225,6 +226,7 @@ def extract_causal_plane(
     fallback = boundary_fallback(bit_depth)
     plane = np.full((height, width, len(resolved)), fallback, dtype=np.int64)
     for index, (source_channel, dr, dc) in enumerate(resolved):
+        # Only in-bounds cells are overwritten; the rest keep the fallback value.
         _assign_valid_slice(plane[..., index], buffer[..., source_channel], dr, dc)
     return plane
 
@@ -401,12 +403,14 @@ def _assign_valid_slice(
     dc: int,
 ) -> None:
     height, width = source_plane.shape
+    # Intersect the shifted source bounds with the destination bounds.
     row_start = max(0, -dr)
     row_stop = min(height, height - dr)
     col_start = max(0, -dc)
     col_stop = min(width, width - dc)
     if row_start >= row_stop or col_start >= col_stop:
         return
+    # Copy each in-bounds neighbor from its shifted source slice.
     destination[row_start:row_stop, col_start:col_stop] = source_plane[
         row_start + dr : row_stop + dr,
         col_start + dc : col_stop + dc,

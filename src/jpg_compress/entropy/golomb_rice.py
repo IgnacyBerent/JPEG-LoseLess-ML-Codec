@@ -98,12 +98,14 @@ class GolombRiceBackend:
             raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
         a_value = self._a[context]
         k = _derive_k_unchecked(a_value, self._n[context])
+        # Quotient counts k-sized blocks; remainder is the low k bits.
         writer.write_unary(symbol >> k)
         if k > 0:
             writer.write_bits(symbol & ((1 << k) - 1), k)
         n_value = self._n[context] + 1
         a_value += symbol
         if n_value >= RESCALE_THRESHOLD:
+            # Halve the sum and count (floor) so context statistics stay bounded.
             a_value = max(1, a_value // 2)
             n_value = max(1, n_value // 2)
         self._a[context] = a_value
@@ -195,6 +197,7 @@ class GolombRiceBackend:
         a_value = self._a[context] + symbol
         n_value = self._n[context] + 1
         if n_value >= RESCALE_THRESHOLD:
+            # Mirror the encoder's bounded-statistics rescale exactly.
             a_value = max(1, a_value // 2)
             n_value = max(1, n_value // 2)
         self._a[context] = a_value
@@ -230,6 +233,7 @@ class _BitWriter:
         self._bit_count = 0
 
     def write_bit(self, bit: int) -> None:
+        # Append one bit at the low end of the current partial byte.
         self._current = (self._current << 1) | bit
         self._bit_count += 1
         if self._bit_count == _BITS_PER_BYTE:
@@ -242,6 +246,7 @@ class _BitWriter:
         while remaining:
             space = _BITS_PER_BYTE - self._bit_count
             take = space if space < remaining else remaining
+            # Shift in 'take' zero quotient bits and flush on a full byte.
             self._current <<= take
             self._bit_count += take
             remaining -= take
@@ -261,6 +266,7 @@ class _BitWriter:
         while remaining:
             space = _BITS_PER_BYTE - self._bit_count
             take = space if space < remaining else remaining
+            # Take the next MSB chunk and mask it to 'take' bits.
             chunk = (value >> (remaining - take)) & ((1 << take) - 1)
             self._current = (self._current << take) | chunk
             self._bit_count += take
@@ -272,6 +278,7 @@ class _BitWriter:
 
     def finish(self) -> bytes:
         if self._bit_count > 0:
+            # Left-shift the partial byte so unused low bits are zero padding.
             self._output.append(self._current << (_BITS_PER_BYTE - self._bit_count))
             self._current = 0
             self._bit_count = 0
@@ -290,6 +297,7 @@ class _BitReader:
         if self._byte_index >= len(self._payload):
             raise ValueError("Golomb-Rice payload is truncated or overrun.")
         byte = self._payload[self._byte_index]
+        # Extract the next MSB-first bit from the tracked byte and bit offset.
         bit = (byte >> (_BITS_PER_BYTE - 1 - self._bit_index)) & 1
         self._bit_index += 1
         if self._bit_index == _BITS_PER_BYTE:
@@ -306,6 +314,7 @@ class _BitReader:
         while True:
             if byte_index >= length:
                 raise ValueError("Golomb-Rice payload is truncated or overrun.")
+            # Extract the next MSB-first bit at the local byte/bit cursor.
             bit = (payload[byte_index] >> (_BITS_PER_BYTE - 1 - bit_index)) & 1
             bit_index += 1
             if bit_index == _BITS_PER_BYTE:
@@ -319,6 +328,7 @@ class _BitReader:
             if byte_index >= length:
                 raise ValueError("Golomb-Rice payload is truncated or overrun.")
             bit = (payload[byte_index] >> (_BITS_PER_BYTE - 1 - bit_index)) & 1
+            # Shift remainder left so the k bits accumulate MSB-first.
             remainder = (remainder << 1) | bit
             bit_index += 1
             if bit_index == _BITS_PER_BYTE:
@@ -326,6 +336,7 @@ class _BitReader:
                 byte_index += 1
         self._byte_index = byte_index
         self._bit_index = bit_index
+        # Recombine quotient * 2**k + remainder.
         return (quotient << k) | remainder
 
 
@@ -343,6 +354,7 @@ def derive_k(a: int, n: int) -> int:
 
 def _derive_k_unchecked(a: int, n: int) -> int:
     k = 0
+    # Smallest k with N * 2**k >= A; compare by shifting instead of dividing.
     while k < MAX_K and (n << k) < a:
         k += 1
     return k

@@ -9,6 +9,9 @@ file under a category folder with category-prefixed numbering.
 - [`entropy/`](entropy/) — residual representation, context modeling and entropy coders (`E-ADR-NNNN`)
 - [`predictors/`](predictors/) — pixel prediction models (`P-ADR-NNNN`)
 
+Normative wire formats, JSON schemas, deterministic formulas and packing rules
+referenced by these decisions live in the [specifications index](../specs/README.md).
+
 ## Index
 
 ### Core
@@ -73,3 +76,6 @@ file under a category folder with category-prefixed numbering.
 
 ## References
 ```
+
+ADRs record decisions, context and rationale; exhaustive formats, schemas and
+algorithms belong in linked [specifications](../specs/README.md).

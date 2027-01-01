@@ -3,7 +3,8 @@
 Implements the versioned container, deterministic serialization and model
 artifact reference validation of C-ADR-0003, C-ADR-0004 and C-ADR-0006 via the
 strict edge schemas in :mod:`jpg_compress.contracts`. The exact byte layout,
-header schema and validation order live in C-ADR-0003; this module owns
+header schema and validation order live in ``docs/specs/container-format.md``
+(governing ADR C-ADR-0003); this module owns
 magic/framing, duplicate-key/NaN rejection, UTF-8, section length and CRC32
 checks, with no predictor or entropy implementation logic.
 """
@@ -39,6 +40,7 @@ MIN_BIT_DEPTH: Final = 1
 MAX_BIT_DEPTH: Final = 16
 MAX_CRC32: Final = 0xFFFFFFFF
 
+# 4-byte big-endian unsigned integer header length.
 _HEADER_LEN: Final = struct.Struct(">I")
 _PREFIX_SIZE: Final = len(MAGIC) + _HEADER_LEN.size
 
@@ -175,6 +177,7 @@ def write_container(  # noqa: PLR0913 - fields mirror the container header
         bit_depth=bit_depth,
         predictor=predictor,
         entropy=entropy,
+        # Mask the CRC32 result to the unsigned 32-bit header field.
         crc32=zlib.crc32(payload) & MAX_CRC32,
         extra=extra,
         context_model=context_model,
