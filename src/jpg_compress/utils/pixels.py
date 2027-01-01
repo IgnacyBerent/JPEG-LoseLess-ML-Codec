@@ -118,79 +118,6 @@ class ImageSpec:
         return np.zeros((self.height, self.width, self.channels), dtype=np.uint8)
 
 
-def validate_bit_depth(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
-    """Validate and return the supported bit depth (currently 8-bit only)."""
-    if bit_depth not in SUPPORTED_BIT_DEPTHS:
-        raise ValueError(f"Unsupported bit depth: {bit_depth}; only 8-bit samples are supported.")
-    return bit_depth
-
-
-def boundary_fallback(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
-    """Return the fixed out-of-bounds sample ``1 << (bit_depth - 1)``."""
-    validate_bit_depth(bit_depth)
-    return 1 << (bit_depth - 1)
-
-
-def validate_canonical_buffer(
-    buffer: np.ndarray,
-    *,
-    bit_depth: int = DEFAULT_BIT_DEPTH,
-) -> np.ndarray:
-    """Validate shape, channel count and dtype of a canonical G -> R -> B buffer.
-
-    Returns the validated buffer.
-
-    Raises:
-        TypeError: If ``buffer`` is not a NumPy array.
-        ValueError: If the buffer is not a non-empty ``(H, W, 3)`` array with the
-            dtype matching ``bit_depth``.
-    """
-    validate_bit_depth(bit_depth)
-    expected_dtype = _dtype_for_bit_depth(bit_depth)
-    _validate_three_channel_array(buffer, expected_dtype, "Canonical pixel buffer")
-    return buffer
-
-
-def rgb_to_canonical(
-    rgb: np.ndarray,
-    *,
-    bit_depth: int = DEFAULT_BIT_DEPTH,
-) -> np.ndarray:
-    """Convert an RGB array to a new independent canonical G -> R -> B buffer."""
-    validate_bit_depth(bit_depth)
-    expected_dtype = _dtype_for_bit_depth(bit_depth)
-    _validate_three_channel_array(rgb, expected_dtype, "RGB image")
-    return np.ascontiguousarray(rgb[..., _RGB_CHANNEL_INDICES])
-
-
-def canonical_to_rgb(
-    canonical: np.ndarray,
-    *,
-    bit_depth: int = DEFAULT_BIT_DEPTH,
-) -> np.ndarray:
-    """Convert a canonical G -> R -> B buffer to a new independent RGB array."""
-    validate_canonical_buffer(canonical, bit_depth=bit_depth)
-    return np.ascontiguousarray(canonical[..., _RGB_CHANNEL_INDICES])
-
-
-def iter_traversal(height: int, width: int) -> Iterator[Cursor]:
-    """Yield every cursor in channel-major G -> R -> B raster order."""
-    _validate_dimensions(height, width)
-    for channel in range(CHANNEL_COUNT):
-        for row in range(height):
-            for col in range(width):
-                yield (channel, row, col)
-
-
-def iter_channel_traversal(height: int, width: int, channel: int) -> Iterator[Cursor]:
-    """Yield cursors for one channel plane in row-major raster order."""
-    _validate_dimensions(height, width)
-    _validate_channel(channel)
-    for row in range(height):
-        for col in range(width):
-            yield (channel, row, col)
-
-
 def extract_causal_quad_trusted(
     buffer: np.ndarray,
     channel: int,
@@ -302,6 +229,79 @@ def extract_causal_plane(
     return plane
 
 
+def canonical_to_rgb(
+    canonical: np.ndarray,
+    *,
+    bit_depth: int = DEFAULT_BIT_DEPTH,
+) -> np.ndarray:
+    """Convert a canonical G -> R -> B buffer to a new independent RGB array."""
+    validate_canonical_buffer(canonical, bit_depth=bit_depth)
+    return np.ascontiguousarray(canonical[..., _RGB_CHANNEL_INDICES])
+
+
+def rgb_to_canonical(
+    rgb: np.ndarray,
+    *,
+    bit_depth: int = DEFAULT_BIT_DEPTH,
+) -> np.ndarray:
+    """Convert an RGB array to a new independent canonical G -> R -> B buffer."""
+    validate_bit_depth(bit_depth)
+    expected_dtype = _dtype_for_bit_depth(bit_depth)
+    _validate_three_channel_array(rgb, expected_dtype, "RGB image")
+    return np.ascontiguousarray(rgb[..., _RGB_CHANNEL_INDICES])
+
+
+def iter_traversal(height: int, width: int) -> Iterator[Cursor]:
+    """Yield every cursor in channel-major G -> R -> B raster order."""
+    _validate_dimensions(height, width)
+    for channel in range(CHANNEL_COUNT):
+        for row in range(height):
+            for col in range(width):
+                yield (channel, row, col)
+
+
+def iter_channel_traversal(height: int, width: int, channel: int) -> Iterator[Cursor]:
+    """Yield cursors for one channel plane in row-major raster order."""
+    _validate_dimensions(height, width)
+    _validate_channel(channel)
+    for row in range(height):
+        for col in range(width):
+            yield (channel, row, col)
+
+
+def validate_canonical_buffer(
+    buffer: np.ndarray,
+    *,
+    bit_depth: int = DEFAULT_BIT_DEPTH,
+) -> np.ndarray:
+    """Validate shape, channel count and dtype of a canonical G -> R -> B buffer.
+
+    Returns the validated buffer.
+
+    Raises:
+        TypeError: If ``buffer`` is not a NumPy array.
+        ValueError: If the buffer is not a non-empty ``(H, W, 3)`` array with the
+            dtype matching ``bit_depth``.
+    """
+    validate_bit_depth(bit_depth)
+    expected_dtype = _dtype_for_bit_depth(bit_depth)
+    _validate_three_channel_array(buffer, expected_dtype, "Canonical pixel buffer")
+    return buffer
+
+
+def boundary_fallback(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
+    """Return the fixed out-of-bounds sample ``1 << (bit_depth - 1)``."""
+    validate_bit_depth(bit_depth)
+    return 1 << (bit_depth - 1)
+
+
+def validate_bit_depth(bit_depth: int = DEFAULT_BIT_DEPTH) -> int:
+    """Validate and return the supported bit depth (currently 8-bit only)."""
+    if bit_depth not in SUPPORTED_BIT_DEPTHS:
+        raise ValueError(f"Unsupported bit depth: {bit_depth}; only 8-bit samples are supported.")
+    return bit_depth
+
+
 def _dtype_for_bit_depth(bit_depth: int) -> np.dtype[np.uint8]:
     validate_bit_depth(bit_depth)
     return np.dtype(np.uint8)
@@ -334,11 +334,6 @@ def _validate_dimensions(height: int, width: int) -> None:
         raise ValueError(f"Image dimensions must be positive; got ({height}, {width}).")
 
 
-def _validate_channel(channel: int) -> None:
-    if not 0 <= channel < CHANNEL_COUNT:
-        raise ValueError(f"Channel index must be in [0, {CHANNEL_COUNT}); got {channel}.")
-
-
 def _validate_cursor(cursor: Cursor, shape: tuple[int, ...]) -> Cursor:
     if len(cursor) != _CURSOR_LENGTH:
         raise ValueError(f"Cursor must be (channel, row, col); got {cursor!r}.")
@@ -348,6 +343,11 @@ def _validate_cursor(cursor: Cursor, shape: tuple[int, ...]) -> Cursor:
     if not 0 <= row < height or not 0 <= col < width:
         raise ValueError(f"Cursor position ({row}, {col}) is outside a {height}x{width} image.")
     return channel, row, col
+
+
+def _validate_channel(channel: int) -> None:
+    if not 0 <= channel < CHANNEL_COUNT:
+        raise ValueError(f"Channel index must be in [0, {CHANNEL_COUNT}); got {channel}.")
 
 
 def _resolve_offset(offset: CausalOffset, current_channel: int) -> tuple[int, int, int]:

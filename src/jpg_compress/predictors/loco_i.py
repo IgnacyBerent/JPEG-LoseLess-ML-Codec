@@ -134,6 +134,16 @@ def predict_pixel(
     return _med_predict_trusted(left, north, north_west, (1 << bit_depth) - 1)
 
 
+def predict_channel(
+    buffer: np.ndarray,
+    channel: int,
+    *,
+    bit_depth: int = DEFAULT_BIT_DEPTH,
+) -> np.ndarray:
+    """Predict one channel plane in batch (matches :func:`predict_pixel` per position)."""
+    return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
+
+
 def _predict_pixel_trusted(
     buffer: np.ndarray,
     cursor: Cursor,
@@ -174,16 +184,6 @@ def _med_value(left: int, north: int, north_west: int) -> int:
     if north_west <= min_ab:
         return max_ab
     return left + north - north_west
-
-
-def predict_channel(
-    buffer: np.ndarray,
-    channel: int,
-    *,
-    bit_depth: int = DEFAULT_BIT_DEPTH,
-) -> np.ndarray:
-    """Predict one channel plane in batch (matches :func:`predict_pixel` per position)."""
-    return _predict_channel_plane(buffer, channel, bit_depth=bit_depth)
 
 
 def _predict_channel_plane(

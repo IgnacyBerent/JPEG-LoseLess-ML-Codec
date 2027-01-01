@@ -63,6 +63,31 @@ def round_rshift[T: int | np.ndarray](value: T, shift: int) -> T:
     return cast(T, _round_rshift_scalar(value, shift))
 
 
+def quantize_rational_q(
+    numerator: int,
+    denominator: int,
+    fractional_bits: int,
+    *,
+    bits: int = 32,
+) -> int:
+    """Quantize a rational value into signed Q-format fixed point.
+
+    Computes the rounded-scaled ratio with exact integer arithmetic, then
+    saturates to the signed ``bits``-bit range (C-ADR-0004).
+
+    Raises:
+        ValueError: If ``bits``/``fractional_bits`` is invalid or ``denominator``
+            is not positive.
+    """
+    _validate_q_format(fractional_bits, bits)
+    if denominator <= 0:
+        raise ValueError(f"Denominator must be positive; got {denominator}.")
+    scaled = numerator << fractional_bits
+    quantized = round_div(scaled, denominator)
+    minimum, maximum = _signed_bounds(bits)
+    return _clamp_scalar(quantized, minimum, maximum)
+
+
 def round_div(numerator: int, denominator: int) -> int:
     """Divide integers, rounding exact half ties away from zero.
 
@@ -128,31 +153,6 @@ def quantize_q[T: int | np.ndarray](
             )
         return cast(T, _quantize_q_array(value, fractional_bits, bits))
     return cast(T, _quantize_q_scalar(value, fractional_bits, bits))
-
-
-def quantize_rational_q(
-    numerator: int,
-    denominator: int,
-    fractional_bits: int,
-    *,
-    bits: int = 32,
-) -> int:
-    """Quantize a rational value into signed Q-format fixed point.
-
-    Computes the rounded-scaled ratio with exact integer arithmetic, then
-    saturates to the signed ``bits``-bit range (C-ADR-0004).
-
-    Raises:
-        ValueError: If ``bits``/``fractional_bits`` is invalid or ``denominator``
-            is not positive.
-    """
-    _validate_q_format(fractional_bits, bits)
-    if denominator <= 0:
-        raise ValueError(f"Denominator must be positive; got {denominator}.")
-    scaled = numerator << fractional_bits
-    quantized = round_div(scaled, denominator)
-    minimum, maximum = _signed_bounds(bits)
-    return _clamp_scalar(quantized, minimum, maximum)
 
 
 def dequantize_q[T: int | np.ndarray](value: T, fractional_bits: int) -> T:
@@ -271,6 +271,77 @@ def residual(
     return actual - predicted
 
 
+def _quantize_q_array(value: np.ndarray, fractional_bits: int, bits: int) -> np.ndarray:
+    _require_integer_array(value, "value")
+    data = np.asarray(value, dtype=np.int64)
+    shifted = np.left_shift(data, np.int64(fractional_bits))
+    minimum, maximum = _signed_bounds(bits)
+    return _clamp_array(shifted, minimum, maximum)
+
+
+def _quantize_q_scalar(value: int, fractional_bits: int, bits: int) -> int:
+    shifted = value << fractional_bits
+    minimum, maximum = _signed_bounds(bits)
+    return _clamp_scalar(shifted, minimum, maximum)
+
+
+def _integer_array(value: int | np.ndarray, name: str) -> np.ndarray:
+    if isinstance(value, np.ndarray):
+        _require_integer_array(value, name)
+    return np.asarray(value, dtype=np.int64)
+
+
+def _as_int_vector(values: Sequence[int] | np.ndarray, name: str) -> Sequence[int]:
+    if isinstance(values, np.ndarray):
+        if values.ndim != 1:
+            raise ValueError(f"{name} must be 1-D; got {values.ndim} dimensions.")
+        _require_integer_array(values, name)
+        return [int(value) for value in values]
+    return values
+
+
+def _clamp_array(value: np.ndarray, lower: int, upper: int) -> np.ndarray:
+    _require_integer_array(value, "value")
+    if lower < INT64_MIN or upper > INT64_MAX:
+        raise OverflowError(f"Array clamp bounds [{lower}, {upper}] do not fit in signed int64.")
+    clipped = np.clip(np.asarray(value, dtype=np.int64), np.int64(lower), np.int64(upper))
+    return np.asarray(clipped, dtype=np.int64)
+
+
+def _round_rshift_array(value: np.ndarray, shift: int) -> np.ndarray:
+    _require_integer_array(value, "value")
+    data = np.asarray(value, dtype=np.int64)
+    if shift == 0:
+        return data.copy()
+    if shift > _MAX_ARRAY_SHIFT:
+        raise OverflowError(
+            f"Array right-shift must be at most {_MAX_ARRAY_SHIFT} bits to fit in signed "
+            f"int64; got {shift}."
+        )
+    offset = np.int64(1) << np.int64(shift - 1)
+    shift_value = np.int64(shift)
+    positive = (data + offset) >> shift_value
+    negative = -(((-data) + offset) >> shift_value)
+    return np.asarray(np.where(data >= 0, positive, negative), dtype=np.int64)
+
+
+def _round_rshift_scalar(value: int, shift: int) -> int:
+    if shift == 0:
+        return value
+    offset = 1 << (shift - 1)
+    if value >= 0:
+        return (value + offset) >> shift
+    return -(((-value) + offset) >> shift)
+
+
+def _clamp_scalar(value: int, lower: int, upper: int) -> int:
+    if value < lower:
+        return lower
+    if value > upper:
+        return upper
+    return value
+
+
 def _validate_shift(shift: int) -> None:
     if shift < 0:
         raise ValueError(f"Shift must be non-negative; got {shift}.")
@@ -295,74 +366,3 @@ def _signed_bounds(bits: int) -> tuple[int, int]:
 def _require_integer_array(value: np.ndarray, name: str) -> None:
     if not np.issubdtype(value.dtype, np.integer):
         raise TypeError(f"{name} must have an integer dtype; got {value.dtype}.")
-
-
-def _integer_array(value: int | np.ndarray, name: str) -> np.ndarray:
-    if isinstance(value, np.ndarray):
-        _require_integer_array(value, name)
-    return np.asarray(value, dtype=np.int64)
-
-
-def _as_int_vector(values: Sequence[int] | np.ndarray, name: str) -> Sequence[int]:
-    if isinstance(values, np.ndarray):
-        if values.ndim != 1:
-            raise ValueError(f"{name} must be 1-D; got {values.ndim} dimensions.")
-        _require_integer_array(values, name)
-        return [int(value) for value in values]
-    return values
-
-
-def _clamp_scalar(value: int, lower: int, upper: int) -> int:
-    if value < lower:
-        return lower
-    if value > upper:
-        return upper
-    return value
-
-
-def _clamp_array(value: np.ndarray, lower: int, upper: int) -> np.ndarray:
-    _require_integer_array(value, "value")
-    if lower < INT64_MIN or upper > INT64_MAX:
-        raise OverflowError(f"Array clamp bounds [{lower}, {upper}] do not fit in signed int64.")
-    clipped = np.clip(np.asarray(value, dtype=np.int64), np.int64(lower), np.int64(upper))
-    return np.asarray(clipped, dtype=np.int64)
-
-
-def _round_rshift_scalar(value: int, shift: int) -> int:
-    if shift == 0:
-        return value
-    offset = 1 << (shift - 1)
-    if value >= 0:
-        return (value + offset) >> shift
-    return -(((-value) + offset) >> shift)
-
-
-def _round_rshift_array(value: np.ndarray, shift: int) -> np.ndarray:
-    _require_integer_array(value, "value")
-    data = np.asarray(value, dtype=np.int64)
-    if shift == 0:
-        return data.copy()
-    if shift > _MAX_ARRAY_SHIFT:
-        raise OverflowError(
-            f"Array right-shift must be at most {_MAX_ARRAY_SHIFT} bits to fit in signed "
-            f"int64; got {shift}."
-        )
-    offset = np.int64(1) << np.int64(shift - 1)
-    shift_value = np.int64(shift)
-    positive = (data + offset) >> shift_value
-    negative = -(((-data) + offset) >> shift_value)
-    return np.asarray(np.where(data >= 0, positive, negative), dtype=np.int64)
-
-
-def _quantize_q_scalar(value: int, fractional_bits: int, bits: int) -> int:
-    shifted = value << fractional_bits
-    minimum, maximum = _signed_bounds(bits)
-    return _clamp_scalar(shifted, minimum, maximum)
-
-
-def _quantize_q_array(value: np.ndarray, fractional_bits: int, bits: int) -> np.ndarray:
-    _require_integer_array(value, "value")
-    data = np.asarray(value, dtype=np.int64)
-    shifted = np.left_shift(data, np.int64(fractional_bits))
-    minimum, maximum = _signed_bounds(bits)
-    return _clamp_array(shifted, minimum, maximum)

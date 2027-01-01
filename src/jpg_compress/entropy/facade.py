@@ -56,15 +56,6 @@ SUPPORTED_BACKEND_IDS: Final[tuple[str, ...]] = (
     RANGE_BACKEND_ID,
     RANS_BACKEND_ID,
 )
-BACKEND_MAPPER_COMPATIBILITY: Final[Mapping[str, str]] = MappingProxyType(
-    {backend_id.value: mapper_id.value for backend_id, mapper_id in BACKEND_REQUIRED_MAPPER.items()}
-)
-MAPPER_ALPHABET_SIZES: Final[Mapping[str, int]] = MappingProxyType(
-    {
-        ZIGZAG_MAPPER_ID: 2 * MAX_RESIDUAL + 1,
-        HYBRID_TOKEN_MAPPER_ID: ALPHABET_SIZE,
-    }
-)
 
 _MODE_IDLE: Final = "idle"
 _MODE_ENCODING: Final = "encoding"
@@ -615,3 +606,16 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 def _decode_backend_metadata(value: str) -> bytes:
     return base64.b64decode(value.encode("ascii"), validate=True)
+
+
+BACKEND_MAPPER_COMPATIBILITY: Final[Mapping[str, str]] = MappingProxyType(
+    {backend_id.value: mapper_id.value for backend_id, mapper_id in BACKEND_REQUIRED_MAPPER.items()}
+)
+
+
+MAPPER_ALPHABET_SIZES: Final[Mapping[str, int]] = MappingProxyType(
+    {
+        ZIGZAG_MAPPER_ID: 2 * MAX_RESIDUAL + 1,
+        HYBRID_TOKEN_MAPPER_ID: ALPHABET_SIZE,
+    }
+)
