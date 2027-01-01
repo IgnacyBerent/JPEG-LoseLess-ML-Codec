@@ -166,10 +166,10 @@ def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, .
     """Resolve and prepare all custom codec configurations in registry order."""
     prepared: list[PreparedOwnCodec] = []
     for name, spec in OWN_CODECS.items():
-        selection = SelectionKey(
-            predictor_id=spec.predictor_id,
-            entropy_id=spec.entropy_id,
-            context_model_id=spec.context_model_id,
+        selection = SelectionKey.from_components(
+            spec.predictor_id,
+            spec.entropy_id,
+            spec.context_model_id,
             model=spec.model,
             models_root=spec.models_root,
         )

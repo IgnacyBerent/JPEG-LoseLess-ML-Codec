@@ -113,8 +113,18 @@ def test_backend_ids_limits_and_metadata_roundtrip_passes() -> None:
         (b"{not json", "not valid JSON"),
         (b"\xff\xfe", "not valid JSON"),
         (b"[]", "expected a JSON object"),
+        (b'{"version":1,"version":1}', "duplicate JSON key 'version'"),
+        (b'{"version":NaN}', "invalid JSON constant NaN"),
+        (b'{"version":Infinity}', "invalid JSON constant Infinity"),
     ],
-    ids=["malformed-json", "invalid-utf8", "non-object"],
+    ids=[
+        "malformed-json",
+        "invalid-utf8",
+        "non-object",
+        "duplicate-key",
+        "nan-constant",
+        "infinity-constant",
+    ],
 )
 def test_start_decoder_rejects_malformed_metadata_fails(metadata: bytes, message: str) -> None:
     with pytest.raises(ValueError, match=message):

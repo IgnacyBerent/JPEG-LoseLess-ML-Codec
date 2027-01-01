@@ -373,20 +373,43 @@ def _serialize_metadata(context_count: int, alphabet_size: int) -> bytes:
 
 def _parse_metadata(coder_metadata: bytes) -> tuple[int, int]:
     try:
-        decoded = json.loads(coder_metadata.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        text = coder_metadata.decode("utf-8")
+    except UnicodeDecodeError as exc:
         raise ValueError("Invalid Golomb-Rice coder metadata: not valid JSON.") from exc
+    try:
+        decoded = json.loads(
+            text,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_json_constant,
+        )
+    except json.JSONDecodeError as exc:
+        raise ValueError("Invalid Golomb-Rice coder metadata: not valid JSON.") from exc
+    except ValueError as exc:
+        raise ValueError(f"Invalid Golomb-Rice coder metadata: {exc}") from exc
     if not isinstance(decoded, dict):
         raise ValueError(  # noqa: TRY004 - corrupt metadata is a value error at this boundary
             "Invalid Golomb-Rice coder metadata: expected a JSON object."
         )
     try:
-        schema = GolombRiceMetadataSchema.model_validate(decoded)
+        schema = GolombRiceMetadataSchema.model_validate_json(text)
     except ValidationError as exc:
         raise ValueError(
             f"Invalid Golomb-Rice coder metadata: {format_validation_error(exc)}"
         ) from exc
     return schema.context_count, schema.alphabet_size
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}.")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(token: str) -> object:
+    raise ValueError(f"invalid JSON constant {token}.")
 
 
 def _require_positive_integer(value: object, name: str) -> int:

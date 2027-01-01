@@ -65,7 +65,12 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
     decoded = codec.decode(encoded.payload, encoded.coder_metadata, 2, 3)
     np.testing.assert_array_equal(decoded, image)
 
-    header = build_container_header(predictor="loco_i", entropy="golomb_rice", width=2, height=3)
+    header = build_container_header(
+        predictor=PredictorIdType.LOCO_I,
+        entropy=EntropyBackendIdType.GOLOMB_RICE,
+        width=2,
+        height=3,
+    )
     from_header = build_codec_from_header(header)
     assert isinstance(from_header, Codec)
     assert from_header.bit_depth == 8
@@ -152,15 +157,25 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
     ("header", "message"),
     [
         (
-            build_container_header(predictor="linear", entropy="golomb_rice"),
+            build_container_header(
+                predictor=PredictorIdType.LINEAR,
+                entropy=EntropyBackendIdType.GOLOMB_RICE,
+            ),
             "Predictor 'linear' is not wired in stage 1",
         ),
         (
-            build_container_header(predictor="loco_i", entropy="range"),
+            build_container_header(
+                predictor=PredictorIdType.LOCO_I,
+                entropy=EntropyBackendIdType.RANGE,
+            ),
             "Entropy coder 'range' is not wired in stage 1",
         ),
         (
-            build_container_header(predictor="loco_i", entropy="golomb_rice", bit_depth=16),
+            build_container_header(
+                predictor=PredictorIdType.LOCO_I,
+                entropy=EntropyBackendIdType.GOLOMB_RICE,
+                bit_depth=16,
+            ),
             "Unsupported bit depth: 16",
         ),
     ],
@@ -344,12 +359,14 @@ def test_composition_session_caches_selection_keys_and_handles_model_roots_passe
         ContextModelIdType.SHARED_CAUSAL,
     )
     assert hash(selection) == hash(typed_key)
-    assert SelectionKey(
-        PredictorIdType.LOCO_I,
-        EntropyBackendIdType.GOLOMB_RICE,
-        ContextModelIdType.SHARED_CAUSAL,
+    normalized_model = SelectionKey.from_components(
+        "loco_i",
+        "golomb_rice",
+        "shared_causal",
         model=Path("models/linear/v1"),
-    ) == SelectionKey(
+    )
+    assert normalized_model.model == "models/linear/v1"
+    assert normalized_model == SelectionKey(
         PredictorIdType.LOCO_I,
         EntropyBackendIdType.GOLOMB_RICE,
         ContextModelIdType.SHARED_CAUSAL,
@@ -384,39 +401,63 @@ def test_composition_session_caches_selection_keys_and_handles_model_roots_passe
     assert session.prepare_key(all_selections[1]) is rooted_a
 
 
-def test_selection_key_and_container_header_normalize_wire_ids_to_enums_passes(
-    tmp_path: Path,
-) -> None:
-    raw_key = SelectionKey(
+def test_selection_key_direct_construction_is_trusted_passes() -> None:
+    direct_path = Path("models/linear/v1")
+    direct = SelectionKey(
         cast(PredictorIdType, "loco_i"),
         cast(EntropyBackendIdType, "golomb_rice"),
         cast(ContextModelIdType, "shared_causal"),
+        model=cast(str | None, direct_path),
     )
-    typed_key = SelectionKey(
-        PredictorIdType.LOCO_I,
-        EntropyBackendIdType.GOLOMB_RICE,
-        ContextModelIdType.SHARED_CAUSAL,
+    assert direct.predictor_id == "loco_i"
+    assert not isinstance(direct.predictor_id, PredictorIdType)
+    assert direct.entropy_id == "golomb_rice"
+    assert not isinstance(direct.entropy_id, EntropyBackendIdType)
+    assert direct.context_model_id == "shared_causal"
+    assert not isinstance(direct.context_model_id, ContextModelIdType)
+    assert direct.model is direct_path
+    assert isinstance(direct.model, Path)
+    assert not hasattr(direct, "__dict__")
+
+
+def test_selection_key_and_header_boundaries_normalize_and_validate_passes(
+    tmp_path: Path,
+) -> None:
+    normalized = SelectionKey.from_components(
+        "loco_i",
+        "golomb_rice",
+        "shared_causal",
+        model=Path("models/linear/v1"),
+        models_root=tmp_path,
     )
-    assert raw_key == typed_key
-    assert raw_key.predictor_id is PredictorIdType.LOCO_I
-    assert raw_key.entropy_id is EntropyBackendIdType.GOLOMB_RICE
-    assert raw_key.context_model_id is ContextModelIdType.SHARED_CAUSAL
-    assert not hasattr(raw_key, "__dict__")
+    assert normalized.predictor_id is PredictorIdType.LOCO_I
+    assert normalized.entropy_id is EntropyBackendIdType.GOLOMB_RICE
+    assert normalized.context_model_id is ContextModelIdType.SHARED_CAUSAL
+    assert normalized.model == "models/linear/v1"
+    assert type(normalized.model) is str
+    assert normalized.models_root == tmp_path
+    assert not hasattr(normalized, "__dict__")
+    with pytest.raises(FrozenInstanceError):
+        cast(Any, normalized).predictor_id = PredictorIdType.LINEAR
+
     with pytest.raises(ValueError, match=re.escape("'unknown' is not a valid PredictorIdType")):
-        SelectionKey(cast(PredictorIdType, "unknown"), EntropyBackendIdType.GOLOMB_RICE)
+        SelectionKey.from_components("unknown", "golomb_rice")
     with pytest.raises(
         ValueError, match=re.escape("'unknown' is not a valid EntropyBackendIdType")
     ):
-        SelectionKey(PredictorIdType.LOCO_I, cast(EntropyBackendIdType, "unknown"))
+        SelectionKey.from_components("loco_i", "unknown")
     with pytest.raises(ValueError, match=re.escape("'unknown' is not a valid ContextModelIdType")):
-        SelectionKey(
-            PredictorIdType.LOCO_I,
-            EntropyBackendIdType.GOLOMB_RICE,
-            cast(ContextModelIdType, "unknown"),
-        )
+        SelectionKey.from_components("loco_i", "golomb_rice", "unknown")
+    with pytest.raises(TypeError, match=re.escape("model must be a string, pathlib.Path or None")):
+        SelectionKey.from_components("loco_i", "golomb_rice", model=cast(Any, 3))
+    with pytest.raises(TypeError, match=r"models_root must be a pathlib\.Path"):
+        SelectionKey.from_components("loco_i", "golomb_rice", models_root=cast(Path, "models"))
 
-    raw_header = build_container_header(predictor="loco_i", entropy="golomb_rice")
-    from_header = SelectionKey.from_header(raw_header)
+    typed_header = build_container_header(
+        predictor=PredictorIdType.LOCO_I,
+        entropy=EntropyBackendIdType.GOLOMB_RICE,
+    )
+    from_header = SelectionKey.from_header(typed_header)
     assert from_header.predictor_id is PredictorIdType.LOCO_I
     assert from_header.entropy_id is EntropyBackendIdType.GOLOMB_RICE
     assert from_header.context_model_id is ContextModelIdType.SHARED_CAUSAL
@@ -465,7 +506,10 @@ def test_prepare_for_header_and_prepared_codec_sequential_reuse_passes(
     assert rooted is not prepared
     assert session.prepared_selections[-1] == SelectionKey.from_header(header, models_root=tmp_path)
 
-    ml_header = build_container_header(predictor="linear", entropy="golomb_rice")
+    ml_header = build_container_header(
+        predictor=PredictorIdType.LINEAR,
+        entropy=EntropyBackendIdType.GOLOMB_RICE,
+    )
     ml_selection = SelectionKey.from_header(ml_header, models_root=Path("models"))
     assert ml_selection == SelectionKey(
         predictor_id=PredictorIdType.LINEAR,
@@ -497,7 +541,7 @@ def test_composition_selection_and_builder_seams_reject_invalid_components_fails
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with pytest.raises(TypeError, match=re.escape("model must be a string, pathlib.Path or None")):
-        SelectionKey(
+        SelectionKey.from_components(
             PredictorIdType.LOCO_I,
             EntropyBackendIdType.GOLOMB_RICE,
             model=cast(Any, 3),

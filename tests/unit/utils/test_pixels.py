@@ -123,6 +123,8 @@ def test_unsupported_bit_depth_fails() -> None:
         lambda: validate_canonical_buffer(buffer, bit_depth=16),
         lambda: rgb_to_canonical(buffer, bit_depth=16),
         lambda: canonical_to_rgb(buffer, bit_depth=16),
+        lambda: ImageSpec.from_dimensions(1, 1, bit_depth=16),
+        lambda: ImageSpec.from_buffer(buffer, bit_depth=16),
     ]
     for operation in operations:
         with pytest.raises(ValueError, match="Unsupported bit depth: 16"):
@@ -148,21 +150,23 @@ def test_image_spec_rejects_invalid_preconditions_and_buffers_fails() -> None:
     cases = [
         ({"width": 0, "height": 2}, r"Image dimensions must be positive; got \(2, 0\)\."),
         ({"width": 2, "height": -1}, r"Image dimensions must be positive; got \(-1, 2\)\."),
-        ({"width": 2, "height": 2, "channels": 2}, "Image must have 3 channels"),
         ({"width": 2, "height": 2, "bit_depth": 16}, "Unsupported bit depth: 16"),
     ]
     for kwargs, message in cases:
         with pytest.raises(ValueError, match=message):
-            ImageSpec(**kwargs)
-        if "channels" not in kwargs:
-            with pytest.raises(ValueError, match=message):
-                ImageSpec.from_dimensions(
-                    kwargs["height"], kwargs["width"], bit_depth=kwargs.get("bit_depth", 8)
-                )
+            ImageSpec.from_dimensions(
+                kwargs["height"], kwargs["width"], bit_depth=kwargs.get("bit_depth", 8)
+            )
     with pytest.raises(TypeError, match=r"must be a numpy\.ndarray"):
         ImageSpec.from_buffer(cast(np.ndarray, [[[0, 0, 0]]]))
     with pytest.raises(ValueError, match="dimensions must be positive"):
         ImageSpec.from_buffer(np.empty((0, 2, 3), dtype=np.uint8))
+    with pytest.raises(ValueError, match="must have 3 channels"):
+        ImageSpec.from_buffer(np.zeros((1, 1, 2), dtype=np.uint8))
+
+    trusted = ImageSpec(width=0, height=-1, channels=2, bit_depth=16)
+    assert (trusted.width, trusted.height, trusted.channels, trusted.bit_depth) == (0, -1, 2, 16)
+    assert (trusted.max_sample, trusted.fallback) == (65535, 32768)
     spec = ImageSpec(width=1, height=1)
     field = "width"
     assert not hasattr(spec, "__dict__")

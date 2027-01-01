@@ -84,20 +84,18 @@ def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> N
     assert list(CODECS) == [*EXTERNAL_CODECS, "Own/loco_i/golomb_rice"]
     spec = OWN_CODECS["Own/loco_i/golomb_rice"]
     assert isinstance(spec, OwnCodecSpec)
-    assert (spec.predictor_id, spec.entropy_id, spec.context_model_id) == (
-        "loco_i",
-        "golomb_rice",
-        "shared_causal",
-    )
+    assert spec.predictor_id is PredictorIdType.LOCO_I
+    assert spec.entropy_id is EntropyBackendIdType.GOLOMB_RICE
+    assert spec.context_model_id is ContextModelIdType.SHARED_CAUSAL
     assert (spec.model, spec.models_root) == (None, None)
     assert CODECS["Own/loco_i/golomb_rice"] is spec
 
     session = CompositionSession()
     prepared = prepare_own_codecs(session)
-    selection = SelectionKey(
-        predictor_id=spec.predictor_id,
-        entropy_id=spec.entropy_id,
-        context_model_id=spec.context_model_id,
+    selection = SelectionKey.from_components(
+        spec.predictor_id,
+        spec.entropy_id,
+        spec.context_model_id,
         model=spec.model,
         models_root=spec.models_root,
     )
@@ -114,15 +112,20 @@ def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> N
     )
 
 
-def test_own_codec_spec_normalizes_raw_wire_ids_and_is_frozen_slotted_passes() -> None:
+def test_own_codec_spec_is_trusted_frozen_dataclass_and_boundary_normalizes_wire_ids_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     spec = OwnCodecSpec(
         predictor_id=cast(PredictorIdType, "loco_i"),
         entropy_id=cast(EntropyBackendIdType, "golomb_rice"),
         context_model_id=cast(ContextModelIdType, "shared_causal"),
     )
-    assert spec.predictor_id is PredictorIdType.LOCO_I
-    assert spec.entropy_id is EntropyBackendIdType.GOLOMB_RICE
-    assert spec.context_model_id is ContextModelIdType.SHARED_CAUSAL
+    assert spec.predictor_id == "loco_i"
+    assert not isinstance(spec.predictor_id, PredictorIdType)
+    assert spec.entropy_id == "golomb_rice"
+    assert not isinstance(spec.entropy_id, EntropyBackendIdType)
+    assert spec.context_model_id == "shared_causal"
+    assert not isinstance(spec.context_model_id, ContextModelIdType)
     assert (spec.model, spec.models_root) == (None, None)
     assert not hasattr(spec, "__dict__")
     with pytest.raises(FrozenInstanceError):
@@ -137,33 +140,42 @@ def test_own_codec_spec_normalizes_raw_wire_ids_and_is_frozen_slotted_passes() -
     assert typed.context_model_id is ContextModelIdType.SHARED_CAUSAL
     assert not hasattr(typed, "__dict__")
 
+    monkeypatch.setattr(benchmark_module, "OWN_CODECS", {"raw": spec})
+    prepared = prepare_own_codecs(CompositionSession())
+    assert prepared[0].selection.predictor_id is PredictorIdType.LOCO_I
+    assert prepared[0].selection.entropy_id is EntropyBackendIdType.GOLOMB_RICE
+    assert prepared[0].selection.context_model_id is ContextModelIdType.SHARED_CAUSAL
 
-def test_own_codec_spec_rejects_invalid_wire_ids_with_value_error_fails() -> None:
-    with pytest.raises(
-        ValueError, match=re.escape("'unknown' is not a valid PredictorIdType")
-    ) as exc_info:
-        OwnCodecSpec(
-            predictor_id=cast(PredictorIdType, "unknown"),
-            entropy_id=EntropyBackendIdType.GOLOMB_RICE,
-        )
-    assert str(exc_info.value) == "'unknown' is not a valid PredictorIdType"
-    with pytest.raises(
-        ValueError, match=re.escape("'unknown' is not a valid EntropyBackendIdType")
-    ) as exc_info:
-        OwnCodecSpec(
-            predictor_id=PredictorIdType.LOCO_I,
-            entropy_id=cast(EntropyBackendIdType, "unknown"),
-        )
-    assert str(exc_info.value) == "'unknown' is not a valid EntropyBackendIdType"
-    with pytest.raises(
-        ValueError, match=re.escape("'unknown' is not a valid ContextModelIdType")
-    ) as exc_info:
-        OwnCodecSpec(
-            predictor_id=PredictorIdType.LOCO_I,
-            entropy_id=EntropyBackendIdType.GOLOMB_RICE,
-            context_model_id=cast(ContextModelIdType, "unknown"),
-        )
-    assert str(exc_info.value) == "'unknown' is not a valid ContextModelIdType"
+
+def test_own_codec_spec_invalid_wire_ids_are_rejected_at_boundary_fails() -> None:
+    cases: list[tuple[dict[str, Any], str]] = [
+        (
+            {"predictor_id": cast(PredictorIdType, "unknown")},
+            "'unknown' is not a valid PredictorIdType",
+        ),
+        (
+            {"entropy_id": cast(EntropyBackendIdType, "unknown")},
+            "'unknown' is not a valid EntropyBackendIdType",
+        ),
+        (
+            {"context_model_id": cast(ContextModelIdType, "unknown")},
+            "'unknown' is not a valid ContextModelIdType",
+        ),
+    ]
+    defaults: dict[str, Any] = {
+        "predictor_id": PredictorIdType.LOCO_I,
+        "entropy_id": EntropyBackendIdType.GOLOMB_RICE,
+        "context_model_id": ContextModelIdType.SHARED_CAUSAL,
+    }
+    for overrides, message in cases:
+        spec = OwnCodecSpec(**(defaults | overrides))
+        with pytest.raises(ValueError, match=re.escape(message)) as exc_info:
+            SelectionKey.from_components(
+                spec.predictor_id,
+                spec.entropy_id,
+                spec.context_model_id,
+            )
+        assert str(exc_info.value) == message
 
 
 def test_encode_custom_times_only_codec_encode_and_writes_outside_timer_passes(

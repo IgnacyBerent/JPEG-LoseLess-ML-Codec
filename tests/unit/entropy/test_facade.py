@@ -1169,6 +1169,12 @@ def test_start_decoder_rejects_malformed_invalid_and_non_bytes_metadata_fails(ca
             (b"[]", "expected a JSON object"),
             (b'"text"', "expected a JSON object"),
             (b'{"schema_version":1,"schema_version":1}', "duplicate JSON key 'schema_version'"),
+            (
+                b'{"context_model_config":{"context_count":1,"context_count":2}}',
+                "duplicate JSON key 'context_count'",
+            ),
+            (b'{"schema_version":NaN}', "invalid JSON constant NaN"),
+            (b'{"schema_version":Infinity}', "invalid JSON constant Infinity"),
         ]
         for metadata, message in malformed:
             backend = _RecordingBackend(
@@ -1233,14 +1239,11 @@ def test_start_decoder_rejects_malformed_invalid_and_non_bytes_metadata_fails(ca
             ),
             (
                 lambda m: m.__setitem__("context_model_id", 3),
-                (
-                    "Invalid entropy coder metadata: context_model_id: "
-                    "Value error, Wire enum ID must be a string or enum member; got int."
-                ),
+                "Invalid entropy coder metadata: context_model_id: Input should be 'shared_causal'",
             ),
             (
                 lambda m: m.__setitem__("context_model_config", "invalid"),
-                "Input should be a valid dictionary or instance of ContextModelConfigSchema",
+                "Invalid entropy coder metadata: context_model_config: Input should be an object",
             ),
             (
                 lambda m: m.__setitem__("context_model_config", {}),
@@ -1275,7 +1278,7 @@ def test_start_decoder_rejects_malformed_invalid_and_non_bytes_metadata_fails(ca
             ),
             (
                 lambda m: m.__setitem__("bias_parameters", "invalid"),
-                "Input should be a valid dictionary or instance of BiasParametersSchema",
+                "Invalid entropy coder metadata: bias_parameters: Input should be an object",
             ),
             (
                 lambda m: m.__setitem__(

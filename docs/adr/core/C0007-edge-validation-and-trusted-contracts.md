@@ -16,11 +16,14 @@ edges, then pass trusted immutable contracts inward:
 
 - **Wire schemas.** Edge models cover container headers, coder metadata,
   per-backend metadata, CLI requests and reserved model-bundle metadata.
-  Wire-ID fields are string enums that accept string or enum inputs, reject
-  non-string values (bytes, numbers, booleans) and unknown IDs. Existing stable
-  string constants remain bit-compatible; internal immutable value objects
-  normalize raw wire strings to enums at construction while JSON keeps plain
-  strings.
+  Wire-ID fields are native string enums on strict frozen models: JSON edges
+  validate untrusted bytes with strict JSON parsing so wire strings are
+  accepted natively while non-string and unknown values raise native enum
+  errors; Python CLI edges supply enum members produced by argparse. Existing
+  stable string constants remain bit-compatible and JSON output keeps plain
+  strings. Internal immutable value objects hold typed enum fields and trusted
+  data without validation or normalization; boundary and factory paths perform
+  wire-string-to-enum conversion and path normalization once on entry.
 - **Trusted protocols.** Codec and entropy internals accept explicit trusted
   protocols for boundary-validated inputs. Public-only collaborators keep
   validation in their public methods and are adapted explicitly at composition

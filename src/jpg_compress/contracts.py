@@ -10,14 +10,13 @@ never in per-pixel or bitstream hot paths.
 import base64
 import binascii
 from collections.abc import Mapping
-from enum import Enum, StrEnum
+from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Final, Literal, Self
+from typing import Final, Literal, Self
 
 from pydantic import (
     BaseModel,
-    BeforeValidator,
     ConfigDict,
     Field,
     ValidationError,
@@ -61,27 +60,6 @@ class EntropyBackendIdType(StrEnum):
     RANS = "rans"
 
 
-def _require_wire_enum_input(value: object) -> object:
-    """Reject non-string, non-enum inputs before Pydantic's lax enum coercion."""
-    if isinstance(value, (str, Enum)):
-        return value
-    raise ValueError(f"Wire enum ID must be a string or enum member; got {type(value).__name__}.")
-
-
-type PredictorIdField = Annotated[
-    PredictorIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
-]
-type ContextModelIdField = Annotated[
-    ContextModelIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
-]
-type MapperIdField = Annotated[
-    MapperIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
-]
-type EntropyBackendIdField = Annotated[
-    EntropyBackendIdType, Field(strict=False), BeforeValidator(_require_wire_enum_input)
-]
-
-
 class StrictContractModel(BaseModel):
     """Strict immutable schema base for untrusted JSON/request edges."""
 
@@ -104,10 +82,10 @@ class CoderMetadataSchema(StrictContractModel):
     """Validated version-1 entropy coder metadata JSON object."""
 
     schema_version: int = Field(ge=1, le=1)
-    context_model_id: ContextModelIdField
+    context_model_id: ContextModelIdType
     context_model_config: ContextModelConfigSchema
-    mapper_id: MapperIdField
-    backend_id: EntropyBackendIdField
+    mapper_id: MapperIdType
+    backend_id: EntropyBackendIdType
     bias_correction: bool
     bias_parameters: BiasParametersSchema
     backend_metadata: str
@@ -140,8 +118,8 @@ class GolombRiceMetadataSchema(StrictContractModel):
     """Validated Golomb-Rice backend metadata JSON object."""
 
     version: int = Field(ge=1, le=1)
-    backend_id: EntropyBackendIdField
-    mapper_id: MapperIdField
+    backend_id: EntropyBackendIdType
+    mapper_id: MapperIdType
     context_count: int = Field(ge=1)
     alphabet_size: int = Field(ge=1)
 
@@ -164,9 +142,9 @@ class ContainerHeaderSchema(StrictContractModel):
     height: int = Field(ge=1)
     channels: int = Field(ge=3, le=3)
     bit_depth: int = Field(ge=1, le=16)
-    predictor: PredictorIdField
-    context_model: ContextModelIdField
-    entropy: EntropyBackendIdField
+    predictor: PredictorIdType
+    context_model: ContextModelIdType
+    entropy: EntropyBackendIdType
     model_id: str | None = Field(default=None, min_length=1)
     model_version: str | None = Field(default=None, pattern=SAFE_VERSION_PATTERN)
     model_hash: str | None = Field(default=None, pattern=SHA256_HEX_PATTERN)
@@ -225,7 +203,7 @@ class ModelBundleMetadataSchema(StrictContractModel):
     """
 
     schema_version: Literal[1]
-    predictor: PredictorIdField
+    predictor: PredictorIdType
     version: str = Field(pattern=SAFE_VERSION_PATTERN)
     channels: dict[str, ModelBundleChannelSchema]
     bundle_hash: str = Field(pattern=SHA256_HEX_PATTERN)
@@ -261,8 +239,8 @@ class CompressRequest(StrictContractModel):
 
     input: Path
     output: Path
-    predictor: PredictorIdField
-    entropy: EntropyBackendIdField
+    predictor: PredictorIdType
+    entropy: EntropyBackendIdType
     model_path: Path | None = None
 
 

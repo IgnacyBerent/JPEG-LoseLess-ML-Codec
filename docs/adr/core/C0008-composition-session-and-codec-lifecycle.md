@@ -13,10 +13,11 @@ also previously reached back into CLI composition for file workflows.
 ## Decision
 
 - **Immutable selection key.** A frozen key identifies a selection by stable
-  IDs (normalized wire enums), bit depth, explicit model reference, models root
-  and validated header model-reference fields. The composition root resolves
-  known/wired IDs and rejects model arguments for model-free predictors at the
-  CLI/API selection edge.
+  IDs (typed wire enums normalized at the selection boundary or factory), bit
+  depth, explicit model reference, models root and validated header
+  model-reference fields. The composition root resolves known/wired IDs and
+  rejects model arguments for model-free predictors at the CLI/API selection
+  edge.
 - **Per-run session.** One composition session is owned by each CLI command,
   file workflow or benchmark run; no module-level mutable/global cache exists.
   Preparation verifies stable IDs, protocols, bit depth and entropy

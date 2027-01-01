@@ -182,9 +182,10 @@ Exact adaptive Golomb-Rice specification:
   (`"zigzag"`), `context_count` (positive integer) and `alphabet_size`
   (positive integer); booleans are not accepted as integers. Unknown/missing
   keys, wrong version/IDs or non-positive counts are rejected on decode.
-  Decoder metadata parsing uses plain `json.loads` and therefore does not
-  enforce canonical byte encoding or duplicate-key rejection (unlike
+  Decoder metadata parsing explicitly rejects invalid UTF-8, duplicate keys and
+  non-finite JSON constants, then validates the JSON object with the strict
+  Golomb-Rice metadata schema; canonical byte encoding is not enforced (unlike
   [E-ADR-0004](../adr/entropy/E0004-entropy-facade.md) and
-  [container-format.md](container-format.md)); the sorted-key compact form above
-  is the encoder's deterministic serialization. This metadata becomes
+  [container-format.md](container-format.md)), and the sorted-key compact form
+  above is the encoder's deterministic serialization. This metadata becomes
   `backend_metadata` in the facade coder metadata above.
