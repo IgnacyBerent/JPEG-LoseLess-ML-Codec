@@ -5,8 +5,8 @@ the causal traversal, channel order and reconstruction rules of C-ADR-0002 and
 the deterministic clamped integer prediction and residual contract of
 C-ADR-0004, with the container/coder-metadata interface boundaries of
 C-ADR-0003 and C-ADR-0006, the selected entropy facade of E-ADR-0001 and
-E-ADR-0004 and the predictor selection/artifact boundaries of P-ADR-0001 and
-P-ADR-0005.
+E-ADR-0004, the predictor selection/artifact boundaries of P-ADR-0001 and
+P-ADR-0005 and the trusted validated image boundary of C-ADR-0007.
 
 The codec owns traversal, the canonical reconstructed buffer, residual
 computation and pixel reconstruction. It receives a ``Predictor`` and an
@@ -23,11 +23,10 @@ from jpg_compress.entropy.base import EntropyCoder
 from jpg_compress.predictors.base import Predictor
 from jpg_compress.utils.fixedpoint import residual as compute_residual
 from jpg_compress.utils.pixels import (
-    CHANNEL_COUNT,
     DEFAULT_BIT_DEPTH,
+    ImageSpec,
     iter_traversal,
     validate_bit_depth,
-    validate_canonical_buffer,
 )
 
 
@@ -101,12 +100,10 @@ class Codec:
             TypeError: If ``image`` is not a NumPy array.
             ValueError: If the image shape, channel count or dtype is invalid.
         """
-        validate_canonical_buffer(image, bit_depth=self._bit_depth)
-        height = int(image.shape[0])
-        width = int(image.shape[1])
-        reconstructed = _new_reconstructed_buffer(height, width, bit_depth=self._bit_depth)
+        spec = ImageSpec.from_buffer(image, bit_depth=self._bit_depth)
+        reconstructed = spec.allocate_buffer()
         self._entropy.begin_encoder()
-        for cursor in iter_traversal(height, width):
+        for cursor in iter_traversal(spec.height, spec.width):
             channel, row, col = cursor
             predicted = self._predictor.predict(
                 reconstructed,
@@ -157,11 +154,11 @@ class Codec:
                 the payload/metadata, or a reconstructed sample lies outside
                 ``[0, (1 << bit_depth) - 1]``.
         """
-        _validate_dimensions(height, width)
+        spec = ImageSpec.from_dimensions(height, width, bit_depth=self._bit_depth)
         self._entropy.start_decoder(payload, coder_metadata)
-        reconstructed = _new_reconstructed_buffer(height, width, bit_depth=self._bit_depth)
-        maximum = (1 << self._bit_depth) - 1
-        for cursor in iter_traversal(height, width):
+        reconstructed = spec.allocate_buffer()
+        maximum = spec.max_sample
+        for cursor in iter_traversal(spec.height, spec.width):
             channel, row, col = cursor
             predicted = self._predictor.predict(
                 reconstructed,
@@ -183,13 +180,3 @@ class Codec:
                 )
             reconstructed[row, col, channel] = actual
         return reconstructed
-
-
-def _new_reconstructed_buffer(height: int, width: int, *, bit_depth: int) -> np.ndarray:
-    validate_bit_depth(bit_depth)
-    return np.zeros((height, width, CHANNEL_COUNT), dtype=np.uint8)
-
-
-def _validate_dimensions(height: int, width: int) -> None:
-    if height <= 0 or width <= 0:
-        raise ValueError(f"Image dimensions must be positive; got ({height}, {width}).")

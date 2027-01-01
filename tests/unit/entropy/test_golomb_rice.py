@@ -165,19 +165,69 @@ def test_start_decoder_fails_for_malformed_metadata(metadata: bytes, message: st
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("version", 2, "Unsupported Golomb-Rice metadata version"),
-        ("backend_id", "other_backend", "backend_id mismatch"),
+        (
+            "version",
+            2,
+            "Invalid Golomb-Rice coder metadata: version: Input should be less than or equal to 1",
+        ),
+        (
+            "backend_id",
+            "other_backend",
+            (
+                "Invalid Golomb-Rice coder metadata: backend_id: Value error, Unknown Golomb-Rice "
+                "metadata backend_id ID 'other_backend'; known IDs: golomb_rice, range, rans."
+            ),
+        ),
+        (
+            "backend_id",
+            "range",
+            "Golomb-Rice metadata backend_id mismatch: 'range'.",
+        ),
         ("mapper_id", "hybrid_token", "mapper_id mismatch"),
-        ("context_count", 0, "context_count must be a positive integer"),
-        ("context_count", True, "context_count must be a positive integer"),
-        ("context_count", 2.5, "context_count must be a positive integer"),
-        ("alphabet_size", 0, "alphabet_size must be a positive integer"),
-        ("alphabet_size", -4, "alphabet_size must be a positive integer"),
-        ("alphabet_size", "16", "alphabet_size must be a positive integer"),
+        (
+            "context_count",
+            0,
+            (
+                "Invalid Golomb-Rice coder metadata: context_count: "
+                "Input should be greater than or equal to 1"
+            ),
+        ),
+        (
+            "context_count",
+            True,
+            "Invalid Golomb-Rice coder metadata: context_count: Input should be a valid integer",
+        ),
+        (
+            "context_count",
+            2.5,
+            "Invalid Golomb-Rice coder metadata: context_count: Input should be a valid integer",
+        ),
+        (
+            "alphabet_size",
+            0,
+            (
+                "Invalid Golomb-Rice coder metadata: alphabet_size: "
+                "Input should be greater than or equal to 1"
+            ),
+        ),
+        (
+            "alphabet_size",
+            -4,
+            (
+                "Invalid Golomb-Rice coder metadata: alphabet_size: "
+                "Input should be greater than or equal to 1"
+            ),
+        ),
+        (
+            "alphabet_size",
+            "16",
+            "Invalid Golomb-Rice coder metadata: alphabet_size: Input should be a valid integer",
+        ),
     ],
     ids=[
         "wrong-version",
-        "wrong-backend-id",
+        "unknown-backend-id",
+        "known-wrong-backend-id",
         "wrong-mapper-id",
         "zero-context-count",
         "bool-context-count",
@@ -201,14 +251,20 @@ def test_start_decoder_fails_for_invalid_metadata_fields(
 def test_start_decoder_fails_for_missing_metadata_key() -> None:
     metadata = _metadata_dict()
     del metadata["context_count"]
-    with pytest.raises(ValueError, match=r"missing=\['context_count'\]"):
+    with pytest.raises(
+        ValueError,
+        match="Invalid Golomb-Rice coder metadata: context_count: Field required",
+    ):
         GolombRiceBackend().start_decoder(canonical_json_bytes(metadata), b"")
 
 
 def test_start_decoder_fails_for_unexpected_metadata_key() -> None:
     metadata = _metadata_dict()
     metadata["extra"] = 1
-    with pytest.raises(ValueError, match=r"unexpected=\['extra'\]"):
+    with pytest.raises(
+        ValueError,
+        match="Invalid Golomb-Rice coder metadata: extra: Extra inputs are not permitted",
+    ):
         GolombRiceBackend().start_decoder(canonical_json_bytes(metadata), b"")
 
 

@@ -33,11 +33,7 @@ from jpg_compress.predictors.registry import (
     get_predictor_descriptor,
     get_predictor_factory,
 )
-from jpg_compress.utils.pixels import (
-    CHANNEL_COUNT,
-    DEFAULT_BIT_DEPTH,
-    validate_canonical_buffer,
-)
+from jpg_compress.utils.pixels import CHANNEL_COUNT, DEFAULT_BIT_DEPTH
 
 WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID,)
 WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
@@ -163,7 +159,6 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
         models_root=models_root,
         bit_depth=bit_depth,
     )
-    validate_canonical_buffer(image, bit_depth=bit_depth)
     encoded = codec.encode(image)
     height = int(image.shape[0])
     width = int(image.shape[1])

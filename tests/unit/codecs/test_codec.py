@@ -1,3 +1,5 @@
+from typing import cast
+
 import numpy as np
 import pytest
 from pytest_mock import MockerFixture
@@ -311,6 +313,31 @@ def test_decode_rejects_reconstructed_sample_outside_range_fails(
 def test_codec_rejects_unsupported_bit_depth_fails(bit_depth: int) -> None:
     with pytest.raises(ValueError, match=f"Unsupported bit depth: {bit_depth}"):
         Codec(_StubPredictor(), _StubEntropy(), bit_depth=bit_depth)
+
+
+@pytest.mark.parametrize(
+    ("image", "error", "message"),
+    [
+        ([[[0, 0, 0]]], TypeError, r"must be a numpy\.ndarray"),
+        (np.zeros((2, 2), dtype=np.uint8), ValueError, "must have shape"),
+        (np.zeros((2, 2, 2), dtype=np.uint8), ValueError, "must have 3 channels"),
+        (np.empty((0, 2, 3), dtype=np.uint8), ValueError, "dimensions must be positive"),
+        (np.zeros((2, 2, 3), dtype=np.int16), ValueError, "must have dtype uint8"),
+    ],
+    ids=["not-array", "two-dimensional", "wrong-channels", "zero-height", "wrong-dtype"],
+)
+def test_encode_rejects_malformed_image_before_starting_encoder_fails(
+    image: object,
+    error: type[Exception],
+    message: str,
+) -> None:
+    events: list[tuple[object, ...]] = []
+    codec = Codec(_StubPredictor(events=events), _StubEntropy(events=events))
+
+    with pytest.raises(error, match=message):
+        codec.encode(cast(np.ndarray, image))
+
+    assert events == []
 
 
 @pytest.mark.parametrize(

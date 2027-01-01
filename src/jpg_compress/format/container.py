@@ -1,9 +1,9 @@
 """Versioned `.mjc` container format with strict pre-decode validation.
 
 Implements the versioned self-describing container contract of C-ADR-0003, the
-deterministic bit-exact serialization rules of C-ADR-0004 and the model
-artifact reference validation of C-ADR-0006. Container version 2 files have the
-exact layout::
+deterministic bit-exact serialization rules of C-ADR-0004, the model artifact
+reference validation of C-ADR-0006 and the untrusted-edge validation boundary
+of C-ADR-0007. Container version 2 files have the exact layout::
 
     magic bytes ``MJPG`` | header length (4-byte big-endian unsigned) |
     UTF-8 JSON header | coder metadata section | payload bytes
@@ -21,6 +21,11 @@ requires ``model_id`` equal to its method ID, a safe ``model_version`` and a
 is ``shared_causal`` and ``entropy`` is one of ``golomb_rice``, ``range`` or
 ``rans``.
 
+Header schema validation is performed once by the strict Pydantic edge model in
+``jpg_compress.contracts`` and converted into the frozen internal
+:class:`ContainerHeader` contract; framing, duplicate-key/NaN rejection, UTF-8,
+section lengths and CRC32 remains explicit here.
+
 The coder metadata section contains exactly ``coder_metadata_length`` bytes;
 the remaining bytes are exactly the payload with ``payload_length`` bytes and
 CRC32 ``zlib.crc32(payload) & 0xFFFFFFFF``. Header serialization is sorted-key
@@ -33,13 +38,15 @@ reading and writing the supplied path.
 """
 
 import json
-import re
 import struct
 import zlib
 from dataclasses import dataclass
-from numbers import Integral
 from pathlib import Path
 from typing import Final, cast
+
+from pydantic import ValidationError
+
+from jpg_compress.contracts import ContainerHeaderSchema, format_validation_error
 
 MAGIC: Final = b"MJPG"
 VERSION: Final = 2
@@ -57,26 +64,6 @@ MAX_CRC32: Final = 0xFFFFFFFF
 
 _HEADER_LEN: Final = struct.Struct(">I")
 _PREFIX_SIZE: Final = len(MAGIC) + _HEADER_LEN.size
-_SAFE_VERSION_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_MODEL_HASH_RE: Final = re.compile(r"[0-9a-f]{64}")
-_HEADER_MODEL_KEYS: Final = frozenset({"model_id", "model_version", "model_hash"})
-_HEADER_REQUIRED_KEYS: Final = _HEADER_MODEL_KEYS | frozenset(
-    {
-        "version",
-        "width",
-        "height",
-        "channels",
-        "bit_depth",
-        "predictor",
-        "context_model",
-        "entropy",
-        "coder_metadata_length",
-        "payload_length",
-        "crc32",
-    }
-)
-_HEADER_MANDATORY_KEYS: Final = _HEADER_REQUIRED_KEYS - _HEADER_MODEL_KEYS
-_HEADER_ALLOWED_KEYS: Final = _HEADER_REQUIRED_KEYS | {"extra"}
 
 
 class _DuplicateKeyError(ValueError):
@@ -259,17 +246,17 @@ def read_container(path: Path) -> tuple[ContainerHeader, bytes]:
 
 
 def _encode_container(header: ContainerHeader, payload: bytes) -> bytes:
-    _validate_header(header)
-    if header.coder_metadata_length != len(header.coder_metadata):
+    validated = _validated_header(header)
+    if validated.coder_metadata_length != len(header.coder_metadata):
         raise ValueError(
             "Container header coder_metadata_length does not match coder metadata bytes."
         )
-    if header.payload_length != len(payload):
+    if validated.payload_length != len(payload):
         raise ValueError("Container header payload_length does not match payload bytes.")
-    if header.crc32 != (zlib.crc32(payload) & MAX_CRC32):
+    if validated.crc32 != (zlib.crc32(payload) & MAX_CRC32):
         raise ValueError("Container header crc32 does not match payload bytes.")
     header_bytes = json.dumps(
-        _header_to_mapping(header),
+        _header_to_mapping(validated),
         ensure_ascii=True,
         allow_nan=False,
         separators=(",", ":"),
@@ -298,8 +285,7 @@ def _decode_container(data: bytes, name: str) -> tuple[ContainerHeader, bytes]:
         )
 
     raw_header = _parse_header_json(data[_PREFIX_SIZE:header_end])
-    header = _header_from_mapping(raw_header)
-    _validate_header(header)
+    header = _validated_header_from_mapping(raw_header)
 
     remaining = len(data) - header_end
     total_declared = header.coder_metadata_length + header.payload_length
@@ -374,206 +360,40 @@ def _reject_json_constant(token: str) -> object:
     raise _JsonConstantError(token)
 
 
-def _header_from_mapping(raw_header: dict[str, object]) -> ContainerHeader:
-    _validate_header_keys(raw_header)
+def _validated_header_from_mapping(raw_header: dict[str, object]) -> ContainerHeader:
+    try:
+        schema = ContainerHeaderSchema.model_validate(raw_header)
+    except ValidationError as exc:
+        raise ValueError(f"Invalid container header: {format_validation_error(exc)}") from exc
+    return _header_from_schema(schema)
+
+
+def _validated_header(header: ContainerHeader) -> ContainerHeader:
+    try:
+        schema = ContainerHeaderSchema.model_validate(_header_to_mapping(header))
+    except ValidationError as exc:
+        raise ValueError(f"Invalid container header: {format_validation_error(exc)}") from exc
+    return _header_from_schema(schema)
+
+
+def _header_from_schema(schema: ContainerHeaderSchema) -> ContainerHeader:
     return ContainerHeader(
-        version=cast(int, raw_header["version"]),
-        width=cast(int, raw_header["width"]),
-        height=cast(int, raw_header["height"]),
-        channels=cast(int, raw_header["channels"]),
-        bit_depth=cast(int, raw_header["bit_depth"]),
-        predictor=cast(str, raw_header["predictor"]),
-        entropy=cast(str, raw_header["entropy"]),
-        crc32=cast(int, raw_header["crc32"]),
-        extra=cast(dict[str, object] | None, raw_header.get("extra")),
-        context_model=cast(str, raw_header["context_model"]),
-        model_id=cast(str | None, raw_header.get("model_id")),
-        model_version=cast(str | None, raw_header.get("model_version")),
-        model_hash=cast(str | None, raw_header.get("model_hash")),
-        coder_metadata_length=cast(int, raw_header["coder_metadata_length"]),
-        payload_length=cast(int, raw_header["payload_length"]),
+        version=schema.version,
+        width=schema.width,
+        height=schema.height,
+        channels=schema.channels,
+        bit_depth=schema.bit_depth,
+        predictor=schema.predictor.value,
+        context_model=schema.context_model.value,
+        entropy=schema.entropy.value,
+        model_id=schema.model_id,
+        model_version=schema.model_version,
+        model_hash=schema.model_hash,
+        coder_metadata_length=schema.coder_metadata_length,
+        payload_length=schema.payload_length,
+        crc32=schema.crc32,
+        extra=schema.extra,
     )
-
-
-def _validate_header_keys(raw_header: dict[str, object]) -> None:
-    keys = set(raw_header)
-    unknown = sorted(keys - _HEADER_ALLOWED_KEYS)
-    if unknown:
-        raise ValueError(f"Unknown container header key(s): {', '.join(unknown)}.")
-    missing = sorted(_HEADER_MANDATORY_KEYS - keys)
-    if missing:
-        raise ValueError(f"Missing required container header key(s): {', '.join(missing)}.")
-
-
-def _validate_header(header: ContainerHeader) -> None:
-    _validate_version(header.version)
-    _validate_image_metadata(header.width, header.height, header.channels, header.bit_depth)
-    _validate_component_ids(header.predictor, header.context_model, header.entropy)
-    _validate_lengths_and_crc(
-        header.coder_metadata_length,
-        header.payload_length,
-        header.crc32,
-    )
-    _validate_extra(header.extra)
-    _validate_model_reference(
-        header.predictor,
-        header.model_id,
-        header.model_version,
-        header.model_hash,
-    )
-
-
-def _validate_version(version: object) -> None:
-    value = _require_header_integer(version, "version")
-    if value != VERSION:
-        raise ValueError(
-            "Nieobsługiwana wersja formatu (unsupported container version): "
-            f"{value} (oczekiwano {VERSION})."
-        )
-
-
-def _validate_image_metadata(
-    width: object,
-    height: object,
-    channels: object,
-    bit_depth: object,
-) -> None:
-    _require_header_integer(width, "width", minimum=1)
-    _require_header_integer(height, "height", minimum=1)
-    channel_value = _require_header_integer(channels, "channels")
-    if channel_value != REQUIRED_CHANNELS:
-        raise ValueError(
-            f"Unsupported container channels={channel_value}; "
-            f"this codec requires {REQUIRED_CHANNELS} channels."
-        )
-    _require_header_integer(
-        bit_depth,
-        "bit_depth",
-        minimum=MIN_BIT_DEPTH,
-        maximum=MAX_BIT_DEPTH,
-    )
-
-
-def _validate_component_ids(
-    predictor: object,
-    context_model: object,
-    entropy: object,
-) -> None:
-    _validate_component_id(predictor, "predictor", PREDICTOR_IDS)
-    _validate_component_id(context_model, "context_model", CONTEXT_MODEL_IDS)
-    _validate_component_id(entropy, "entropy", ENTROPY_IDS)
-
-
-def _validate_component_id(value: object, name: str, allowed: frozenset[str]) -> str:
-    if not isinstance(value, str) or not value:
-        raise ValueError(
-            f"Invalid container header {name}: expected a non-empty string; got {value!r}."
-        )
-    if value not in allowed:
-        known = ", ".join(sorted(allowed))
-        raise ValueError(f"Unknown container {name} ID {value!r}; known IDs: {known}.")
-    return value
-
-
-def _validate_lengths_and_crc(
-    coder_metadata_length: object,
-    payload_length: object,
-    crc32: object,
-) -> None:
-    _require_header_integer(coder_metadata_length, "coder_metadata_length", minimum=0)
-    _require_header_integer(payload_length, "payload_length", minimum=0)
-    _require_header_integer(crc32, "crc32", minimum=0, maximum=MAX_CRC32)
-
-
-def _validate_model_reference(
-    predictor: str,
-    model_id: object,
-    model_version: object,
-    model_hash: object,
-) -> None:
-    fields = (
-        ("model_id", model_id),
-        ("model_version", model_version),
-        ("model_hash", model_hash),
-    )
-    if predictor == LOCO_I_ID:
-        for name, value in fields:
-            if value is not None:
-                raise ValueError(
-                    f"Predictor {LOCO_I_ID!r} must not have a model reference; "
-                    f"header field {name!r} must be absent or null, got {value!r}."
-                )
-        return
-    if predictor not in ML_PREDICTOR_IDS:
-        return
-    resolved = {name: _require_model_field(value, name, predictor) for name, value in fields}
-    if resolved["model_id"] != predictor:
-        raise ValueError(
-            f"Model reference model_id {resolved['model_id']!r} does not match "
-            f"predictor {predictor!r}."
-        )
-    if not _SAFE_VERSION_RE.fullmatch(resolved["model_version"]):
-        raise ValueError(
-            f"Invalid model_version {resolved['model_version']!r}; expected a safe "
-            "non-empty version identifier."
-        )
-    if not _MODEL_HASH_RE.fullmatch(resolved["model_hash"]):
-        raise ValueError(
-            f"Invalid model_hash {resolved['model_hash']!r}; expected 64 lowercase "
-            "hexadecimal characters."
-        )
-
-
-def _require_model_field(value: object, name: str, predictor: str) -> str:
-    if value is None:
-        raise ValueError(
-            f"Predictor {predictor!r} requires a complete model reference "
-            f"(model_id, model_version, model_hash); missing or null {name}."
-        )
-    if not isinstance(value, str) or not value:
-        raise ValueError(
-            f"Invalid model reference field {name!r}: expected a non-empty string; got {value!r}."
-        )
-    return value
-
-
-def _validate_extra(extra: object) -> None:
-    if extra is None:
-        return
-    if not isinstance(extra, dict):
-        raise ValueError(  # noqa: TRY004 - corrupt header is a value error at this boundary
-            f"Container header field 'extra' must be a JSON object or null; "
-            f"got {type(extra).__name__}."
-        )
-    _validate_json_object(extra, "extra")
-
-
-def _validate_json_object(value: dict[object, object], path: str) -> None:
-    for key, item in value.items():
-        if not isinstance(key, str):
-            raise ValueError(  # noqa: TRY004 - corrupt header is a value error at this boundary
-                f"Container header {path} keys must be strings; got {type(key).__name__}."
-            )
-        _validate_json_value(item, f"{path}.{key}")
-
-
-def _validate_json_value(value: object, path: str) -> None:
-    if value is None or isinstance(value, (bool, str)):
-        return
-    if isinstance(value, int):
-        return
-    if isinstance(value, float):
-        raise ValueError(  # noqa: TRY004 - corrupt header is a value error at this boundary
-            f"Container header {path} must not contain floating-point values."
-        )
-    if isinstance(value, list):
-        for index, item in enumerate(value):
-            _validate_json_value(item, f"{path}[{index}]")
-        return
-    if isinstance(value, dict):
-        _validate_json_object(cast(dict[object, object], value), path)
-        return
-    raise ValueError(f"Container header {path} has unsupported JSON type {type(value).__name__}.")
 
 
 def _header_to_mapping(header: ContainerHeader) -> dict[str, object]:
@@ -594,22 +414,3 @@ def _header_to_mapping(header: ContainerHeader) -> dict[str, object]:
         "crc32": header.crc32,
         "extra": header.extra,
     }
-
-
-def _require_header_integer(
-    value: object,
-    name: str,
-    *,
-    minimum: int | None = None,
-    maximum: int | None = None,
-) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise ValueError(  # noqa: TRY004 - corrupt header is a value error at this boundary
-            f"Container header field {name!r} must be an integer; got {type(value).__name__}."
-        )
-    integer = int(value)
-    if minimum is not None and integer < minimum:
-        raise ValueError(f"Container header field {name!r} must be >= {minimum}; got {integer}.")
-    if maximum is not None and integer > maximum:
-        raise ValueError(f"Container header field {name!r} must be <= {maximum}; got {integer}.")
-    return integer

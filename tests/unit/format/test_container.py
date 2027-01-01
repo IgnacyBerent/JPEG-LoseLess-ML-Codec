@@ -309,42 +309,51 @@ def test_write_is_deterministic_and_layout_is_exact_passes(tmp_path: Path) -> No
         (
             {"width": 0},
             ValueError,
-            "Container header field 'width' must be >= 1; got 0.",
+            "Invalid container header: width: Input should be greater than or equal to 1",
         ),
         (
             {"height": -1},
             ValueError,
-            "Container header field 'height' must be >= 1; got -1.",
+            "Invalid container header: height: Input should be greater than or equal to 1",
         ),
         (
             {"channels": 4},
             ValueError,
-            "Unsupported container channels=4; this codec requires 3 channels.",
+            "Invalid container header: channels: Input should be less than or equal to 3",
         ),
         (
             {"bit_depth": 0},
             ValueError,
-            "Container header field 'bit_depth' must be >= 1; got 0.",
+            "Invalid container header: bit_depth: Input should be greater than or equal to 1",
         ),
         (
             {"bit_depth": 17},
             ValueError,
-            "Container header field 'bit_depth' must be <= 16; got 17.",
+            "Invalid container header: bit_depth: Input should be less than or equal to 16",
         ),
         (
             {"predictor": "bogus"},
             ValueError,
-            "Unknown container predictor ID 'bogus'; known IDs: gbdt, linear, loco_i, masked_cnn.",
+            (
+                "Invalid container header: predictor: Value error, Unknown container predictor "
+                "ID 'bogus'; known IDs: loco_i, linear, gbdt, masked_cnn."
+            ),
         ),
         (
             {"context_model": "bogus"},
             ValueError,
-            "Unknown container context_model ID 'bogus'; known IDs: shared_causal.",
+            (
+                "Invalid container header: context_model: Value error, Unknown container "
+                "context_model ID 'bogus'; known IDs: shared_causal."
+            ),
         ),
         (
             {"entropy": "bogus"},
             ValueError,
-            "Unknown container entropy ID 'bogus'; known IDs: golomb_rice, range, rans.",
+            (
+                "Invalid container header: entropy: Value error, Unknown container entropy "
+                "ID 'bogus'; known IDs: golomb_rice, range, rans."
+            ),
         ),
         (
             {"model_id": "linear"},
@@ -380,7 +389,7 @@ def test_write_is_deterministic_and_layout_is_exact_passes(tmp_path: Path) -> No
                 "model_hash": "a" * 64,
             },
             ValueError,
-            "Invalid model_version 'bad/version'; expected a safe non-empty version identifier.",
+            "Invalid container header: model_version: String should match pattern",
         ),
         (
             {
@@ -390,7 +399,7 @@ def test_write_is_deterministic_and_layout_is_exact_passes(tmp_path: Path) -> No
                 "model_hash": "A" * 64,
             },
             ValueError,
-            r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\.",
+            "Invalid container header: model_hash: String should match pattern",
         ),
         (
             {"extra": {"value": 1.5}},
@@ -567,7 +576,7 @@ def test_read_rejects_missing_required_header_key_fails(
     _assert_rejects_raw(
         tmp_path,
         raw,
-        re.escape(f"Missing required container header key(s): {missing_key}."),
+        re.escape(f"Invalid container header: {missing_key}: Field required"),
     )
 
 
@@ -577,21 +586,22 @@ def test_read_rejects_unknown_header_keys_fails(tmp_path: Path) -> None:
     _assert_rejects_raw(
         tmp_path,
         raw,
-        re.escape("Unknown container header key(s): alpha, zeta."),
+        re.escape(
+            "Invalid container header: alpha: Extra inputs are not permitted; "
+            "zeta: Extra inputs are not permitted"
+        ),
     )
 
 
 @pytest.mark.parametrize("version", [1, 0, 3], ids=["v1", "v0", "v3"])
 def test_read_rejects_unsupported_version_fails(tmp_path: Path, version: int) -> None:
     raw = build_container_bytes(version=version)
+    bound = "greater than or equal to 2" if version < 2 else "less than or equal to 2"
 
     _assert_rejects_raw(
         tmp_path,
         raw,
-        re.escape(
-            "Nieobsługiwana wersja formatu (unsupported container version): "
-            f"{version} (oczekiwano 2)."
-        ),
+        re.escape(f"Invalid container header: version: Input should be {bound}"),
     )
 
 
@@ -650,36 +660,68 @@ def test_read_rejects_non_integer_header_fields_fails(
     _assert_rejects_raw(
         tmp_path,
         raw,
-        re.escape(f"Container header field '{field}' must be an integer"),
+        re.escape(f"Invalid container header: {field}: Input should be a valid integer"),
     )
 
 
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [
-        ("width", 0, "Container header field 'width' must be >= 1; got 0."),
-        ("width", -5, "Container header field 'width' must be >= 1; got -5."),
-        ("height", 0, "Container header field 'height' must be >= 1; got 0."),
-        ("height", -1, "Container header field 'height' must be >= 1; got -1."),
+        (
+            "width",
+            0,
+            "Invalid container header: width: Input should be greater than or equal to 1",
+        ),
+        (
+            "width",
+            -5,
+            "Invalid container header: width: Input should be greater than or equal to 1",
+        ),
+        (
+            "height",
+            0,
+            "Invalid container header: height: Input should be greater than or equal to 1",
+        ),
+        (
+            "height",
+            -1,
+            "Invalid container header: height: Input should be greater than or equal to 1",
+        ),
         (
             "channels",
             0,
-            "Unsupported container channels=0; this codec requires 3 channels.",
+            "Invalid container header: channels: Input should be greater than or equal to 3",
         ),
         (
             "channels",
             1,
-            "Unsupported container channels=1; this codec requires 3 channels.",
+            "Invalid container header: channels: Input should be greater than or equal to 3",
         ),
         (
             "channels",
             4,
-            "Unsupported container channels=4; this codec requires 3 channels.",
+            "Invalid container header: channels: Input should be less than or equal to 3",
         ),
-        ("bit_depth", 0, "Container header field 'bit_depth' must be >= 1; got 0."),
-        ("bit_depth", -1, "Container header field 'bit_depth' must be >= 1; got -1."),
-        ("bit_depth", 17, "Container header field 'bit_depth' must be <= 16; got 17."),
-        ("bit_depth", 255, "Container header field 'bit_depth' must be <= 16; got 255."),
+        (
+            "bit_depth",
+            0,
+            "Invalid container header: bit_depth: Input should be greater than or equal to 1",
+        ),
+        (
+            "bit_depth",
+            -1,
+            "Invalid container header: bit_depth: Input should be greater than or equal to 1",
+        ),
+        (
+            "bit_depth",
+            17,
+            "Invalid container header: bit_depth: Input should be less than or equal to 16",
+        ),
+        (
+            "bit_depth",
+            255,
+            "Invalid container header: bit_depth: Input should be less than or equal to 16",
+        ),
     ],
     ids=[
         "zero-width",
@@ -712,47 +754,74 @@ def test_read_rejects_invalid_image_metadata_fails(
         (
             "predictor",
             "",
-            "Invalid container header predictor: expected a non-empty string; got ''.",
+            (
+                "Invalid container header: predictor: Value error, Invalid container predictor: "
+                "expected a non-empty string; got ''."
+            ),
         ),
         (
             "predictor",
             "bogus",
-            "Unknown container predictor ID 'bogus'; known IDs: gbdt, linear, loco_i, masked_cnn.",
+            (
+                "Invalid container header: predictor: Value error, Unknown container predictor "
+                "ID 'bogus'; known IDs: loco_i, linear, gbdt, masked_cnn."
+            ),
         ),
         (
             "predictor",
             3,
-            "Invalid container header predictor: expected a non-empty string; got 3.",
+            (
+                "Invalid container header: predictor: Value error, Invalid container predictor: "
+                "expected a non-empty string; got 3."
+            ),
         ),
         (
             "context_model",
             "",
-            "Invalid container header context_model: expected a non-empty string; got ''.",
+            (
+                "Invalid container header: context_model: Value error, Invalid container "
+                "context_model: expected a non-empty string; got ''."
+            ),
         ),
         (
             "context_model",
             "bogus",
-            "Unknown container context_model ID 'bogus'; known IDs: shared_causal.",
+            (
+                "Invalid container header: context_model: Value error, Unknown container "
+                "context_model ID 'bogus'; known IDs: shared_causal."
+            ),
         ),
         (
             "context_model",
             None,
-            "Invalid container header context_model: expected a non-empty string; got None.",
+            (
+                "Invalid container header: context_model: Value error, Invalid container "
+                "context_model: expected a non-empty string; got None."
+            ),
         ),
         (
             "entropy",
             "",
-            "Invalid container header entropy: expected a non-empty string; got ''.",
+            (
+                "Invalid container header: entropy: Value error, Invalid container entropy: "
+                "expected a non-empty string; got ''."
+            ),
         ),
         (
             "entropy",
             "bogus",
-            "Unknown container entropy ID 'bogus'; known IDs: golomb_rice, range, rans.",
+            (
+                "Invalid container header: entropy: Value error, Unknown container entropy "
+                "ID 'bogus'; known IDs: golomb_rice, range, rans."
+            ),
         ),
         (
             "entropy",
             True,
-            "Invalid container header entropy: expected a non-empty string; got True.",
+            (
+                "Invalid container header: entropy: Value error, Invalid container entropy: "
+                "expected a non-empty string; got True."
+            ),
         ),
     ],
     ids=[
@@ -779,22 +848,27 @@ def test_read_rejects_invalid_component_ids_fails(
 
 
 @pytest.mark.parametrize(
-    "field",
-    ["model_id", "model_version", "model_hash"],
+    ("field", "value"),
+    [
+        ("model_id", "linear"),
+        ("model_version", "v1"),
+        ("model_hash", "a" * 64),
+    ],
     ids=["model-id", "model-version", "model-hash"],
 )
 def test_read_rejects_loco_i_model_reference_fields_fails(
     tmp_path: Path,
     field: str,
+    value: str,
 ) -> None:
-    raw = build_container_bytes(header_overrides={field: "unexpected"})
+    raw = build_container_bytes(header_overrides={field: value})
 
     _assert_rejects_raw(
         tmp_path,
         raw,
         re.escape(
             "Predictor 'loco_i' must not have a model reference; "
-            f"header field '{field}' must be absent or null, got 'unexpected'."
+            f"header field '{field}' must be absent or null, got {value!r}."
         ),
     )
 
@@ -877,27 +951,30 @@ def test_read_rejects_mismatched_model_id_fails(
     [
         (
             "",
-            "Invalid model reference field 'model_version': expected a non-empty string; got ''.",
+            (
+                "Invalid container header: model_version: String should match pattern "
+                "'[A-Za-z0-9][A-Za-z0-9._-]*'"
+            ),
         ),
         (
             3,
-            "Invalid model reference field 'model_version': expected a non-empty string; got 3.",
+            "Invalid container header: model_version: Input should be a valid string",
         ),
         (
             "bad/version",
-            "Invalid model_version 'bad/version'; expected a safe non-empty version identifier.",
+            "Invalid container header: model_version: String should match pattern",
         ),
         (
             "-v1",
-            "Invalid model_version '-v1'; expected a safe non-empty version identifier.",
+            "Invalid container header: model_version: String should match pattern",
         ),
         (
             "v1 v2",
-            "Invalid model_version 'v1 v2'; expected a safe non-empty version identifier.",
+            "Invalid container header: model_version: String should match pattern",
         ),
         (
             ".v1",
-            "Invalid model_version '.v1'; expected a safe non-empty version identifier.",
+            "Invalid container header: model_version: String should match pattern",
         ),
     ],
     ids=[
@@ -924,17 +1001,20 @@ def test_read_rejects_invalid_ml_model_version_fails(
     [
         (
             "",
-            "Invalid model reference field 'model_hash': expected a non-empty string; got ''.",
+            "Invalid container header: model_hash: String should match pattern",
         ),
         (
             3,
-            "Invalid model reference field 'model_hash': expected a non-empty string; got 3.",
+            "Invalid container header: model_hash: Input should be a valid string",
         ),
-        ("A" * 64, r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\."),
-        ("a" * 63, r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\."),
-        ("a" * 65, r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\."),
-        ("g" * 64, r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\."),
-        ("a" * 63 + "G", r"Invalid model_hash .*expected 64 lowercase hexadecimal characters\."),
+        ("A" * 64, "Invalid container header: model_hash: String should match pattern"),
+        ("a" * 63, "Invalid container header: model_hash: String should match pattern"),
+        ("a" * 65, "Invalid container header: model_hash: String should match pattern"),
+        ("g" * 64, "Invalid container header: model_hash: String should match pattern"),
+        (
+            "a" * 63 + "G",
+            "Invalid container header: model_hash: String should match pattern",
+        ),
     ],
     ids=[
         "empty",
@@ -962,22 +1042,25 @@ def test_read_rejects_invalid_ml_model_hash_fails(
         (
             "coder_metadata_length",
             -1,
-            "Container header field 'coder_metadata_length' must be >= 0; got -1.",
+            (
+                "Invalid container header: coder_metadata_length: "
+                "Input should be greater than or equal to 0"
+            ),
         ),
         (
             "payload_length",
             -1,
-            "Container header field 'payload_length' must be >= 0; got -1.",
+            "Invalid container header: payload_length: Input should be greater than or equal to 0",
         ),
         (
             "crc32",
             -1,
-            "Container header field 'crc32' must be >= 0; got -1.",
+            "Invalid container header: crc32: Input should be greater than or equal to 0",
         ),
         (
             "crc32",
             0x100000000,
-            "Container header field 'crc32' must be <= 4294967295; got 4294967296.",
+            "Invalid container header: crc32: Input should be less than or equal to 4294967295",
         ),
     ],
     ids=[
