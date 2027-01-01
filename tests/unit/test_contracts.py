@@ -100,138 +100,102 @@ def test_contract_enums_expose_stable_wire_ids_and_aliases_passes() -> None:
 
 
 @pytest.mark.parametrize(
-    ("schema", "payload", "location", "fragment"),
+    ("schema", "payload", "expected_errors"),
     [
         (
             ContextModelConfigSchema,
-            {"context_count": True},
-            "context_count",
-            "Input should be a valid integer",
+            {"context_count": True, "extra": 1},
+            {
+                ("context_count",): "Input should be a valid integer",
+                ("extra",): "Extra inputs are not permitted",
+            },
         ),
         (
             ContextModelConfigSchema,
             {"context_count": 1.0},
-            "context_count",
-            "Input should be a valid integer",
+            {("context_count",): "Input should be a valid integer"},
         ),
         (
-            ContextModelConfigSchema,
-            {"context_count": 1, "extra": 1},
-            "extra",
-            "Extra inputs are not permitted",
+            BiasParametersSchema,
+            {"rescale_threshold": 256.0, "extra": 1},
+            {
+                ("rescale_threshold",): "Input should be a valid integer",
+                ("extra",): "Extra inputs are not permitted",
+            },
         ),
         (
             BiasParametersSchema,
             {"rescale_threshold": True},
-            "rescale_threshold",
-            "Input should be a valid integer",
-        ),
-        (
-            BiasParametersSchema,
-            {"rescale_threshold": 256.0},
-            "rescale_threshold",
-            "Input should be a valid integer",
+            {("rescale_threshold",): "Input should be a valid integer"},
         ),
         (
             GolombRiceMetadataSchema,
-            _golomb_rice_metadata() | {"version": True},
-            "version",
-            "Input should be a valid integer",
+            _golomb_rice_metadata() | {"version": True, "extra": 1},
+            {
+                ("version",): "Input should be a valid integer",
+                ("extra",): "Extra inputs are not permitted",
+            },
         ),
         (
             GolombRiceMetadataSchema,
             _golomb_rice_metadata() | {"alphabet_size": 2.0},
-            "alphabet_size",
-            "Input should be a valid integer",
-        ),
-        (
-            GolombRiceMetadataSchema,
-            _golomb_rice_metadata() | {"extra": 1},
-            "extra",
-            "Extra inputs are not permitted",
+            {("alphabet_size",): "Input should be a valid integer"},
         ),
         (
             ContainerHeaderSchema,
-            _container_header() | {"width": True},
-            "width",
-            "Input should be a valid integer",
-        ),
-        (
-            ContainerHeaderSchema,
-            _container_header() | {"version": 2.0},
-            "version",
-            "Input should be a valid integer",
-        ),
-        (
-            ContainerHeaderSchema,
-            _container_header() | {"unknown": 1},
-            "unknown",
-            "Extra inputs are not permitted",
+            _container_header() | {"width": True, "version": 2.0, "unknown": 1},
+            {
+                ("width",): "Input should be a valid integer",
+                ("version",): "Input should be a valid integer",
+                ("unknown",): "Extra inputs are not permitted",
+            },
         ),
         (
             CoderMetadataSchema,
-            _coder_metadata() | {"bias_correction": 1},
-            "bias_correction",
-            "Input should be a valid boolean",
-        ),
-        (
-            CoderMetadataSchema,
-            _coder_metadata() | {"schema_version": True},
-            "schema_version",
-            "Input should be a valid integer",
-        ),
-        (
-            CoderMetadataSchema,
-            _coder_metadata() | {"extra": 1},
-            "extra",
-            "Extra inputs are not permitted",
+            _coder_metadata() | {"bias_correction": 1, "schema_version": True, "extra": 1},
+            {
+                ("bias_correction",): "Input should be a valid boolean",
+                ("schema_version",): "Input should be a valid integer",
+                ("extra",): "Extra inputs are not permitted",
+            },
         ),
     ],
     ids=[
-        "context-count-bool",
-        "context-count-float",
-        "context-config-extra",
+        "context-config",
+        "context-config-float",
+        "bias-parameters",
         "bias-threshold-bool",
-        "bias-threshold-float",
-        "golomb-version-bool",
-        "golomb-alphabet-float",
-        "golomb-extra",
-        "header-width-bool",
-        "header-version-float",
-        "header-extra",
-        "coder-bias-int",
-        "coder-schema-version-bool",
-        "coder-extra",
+        "golomb-rice",
+        "golomb-rice-alphabet-float",
+        "container-header",
+        "coder-metadata",
     ],
 )
 def test_strict_contract_schemas_reject_bool_floats_and_extra_keys_fails(
     schema: type[BaseModel],
     payload: dict[str, object],
-    location: str,
-    fragment: str,
+    expected_errors: dict[tuple[str, ...], str],
 ) -> None:
     with pytest.raises(ValidationError) as exc_info:
         schema.model_validate(payload)
-
     errors = exc_info.value.errors()
-    assert len(errors) == 1
-    assert tuple(errors[0]["loc"]) == (location,)
-    assert fragment in str(errors[0]["msg"])
+    assert len(errors) == len(expected_errors)
+    actual = {tuple(error["loc"]): error["msg"] for error in errors}
+    assert set(actual) == set(expected_errors)
+    for location, fragment in expected_errors.items():
+        assert fragment in actual[location]
 
 
-def test_strict_contract_models_are_frozen_passes() -> None:
+def test_strict_contract_models_are_frozen_and_bundle_metadata_accepts_passes() -> None:
     schema = ContainerHeaderSchema.model_validate(_container_header())
-
     assert schema.width == 4
     with pytest.raises(ValidationError, match=re.escape("Instance is frozen")):
         schema.width = 8
-
-
-@pytest.mark.parametrize("method", ["linear", "gbdt", "masked_cnn"])
-def test_model_bundle_schema_accepts_factory_metadata_passes(method: str) -> None:
-    schema = ModelBundleMetadataSchema.model_validate(build_model_metadata(method=method))
-
-    assert schema.predictor.value == method
+    for method in ("linear", "gbdt", "masked_cnn"):
+        bundle_schema = ModelBundleMetadataSchema.model_validate(
+            build_model_metadata(method=method)
+        )
+        assert bundle_schema.predictor.value == method
 
 
 @pytest.mark.parametrize(
@@ -245,11 +209,9 @@ def test_model_bundle_schema_accepts_factory_metadata_passes(method: str) -> Non
     ids=["loco-predictor", "incomplete-channels", "schema-version", "extra-key"],
 )
 def test_model_bundle_schema_rejects_invalid_metadata_fails(
-    override: dict[str, object],
-    fragment: str,
+    override: dict[str, object], fragment: str
 ) -> None:
     payload = build_model_metadata() | override
-
     with pytest.raises(ValidationError, match=re.escape(fragment)):
         ModelBundleMetadataSchema.model_validate(payload)
 
@@ -260,7 +222,6 @@ def test_contract_patterns_require_full_string_without_trailing_newline_fails() 
     assert re.fullmatch(SAFE_VERSION_PATTERN, "v1\n") is None
     assert re.fullmatch(SHA256_HEX_PATTERN, hash_value) is not None
     assert re.fullmatch(SHA256_HEX_PATTERN, f"{hash_value}\n") is None
-
     for field, value in (("version", "v1\n"), ("bundle_hash", f"{hash_value}\n")):
         with pytest.raises(ValidationError, match=re.escape("String should match pattern")):
             ModelBundleMetadataSchema.model_validate(build_model_metadata() | {field: value})
@@ -272,12 +233,7 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
     assert BenchmarkRequest(folder=folder, out=output).limit is None
     assert BenchmarkRequest(folder=folder, out=output, limit=1).limit == 1
     compress = CompressRequest.model_validate(
-        {
-            "input": folder,
-            "output": output,
-            "predictor": "loco_i",
-            "entropy": "rans",
-        }
+        {"input": folder, "output": output, "predictor": "loco_i", "entropy": "rans"}
     )
     assert compress.predictor is PredictorIdType.LOCO_I
     assert compress.entropy is EntropyBackendIdType.RANS
@@ -363,7 +319,6 @@ def test_cli_request_schemas_reject_invalid_requests_fails(
 ) -> None:
     with pytest.raises(ValidationError) as exc_info:
         schema.model_validate(payload)
-
     locations = {".".join(str(part) for part in item["loc"]) for item in exc_info.value.errors()}
     assert location in locations
     assert fragment in str(exc_info.value)
@@ -372,5 +327,4 @@ def test_cli_request_schemas_reject_invalid_requests_fails(
 def test_format_validation_error_renders_field_location_and_message_passes() -> None:
     with pytest.raises(ValidationError) as exc_info:
         BenchmarkRequest.model_validate({"folder": Path("in"), "out": Path("out"), "limit": 0})
-
     assert format_validation_error(exc_info.value) == "limit: Input should be greater than 0"

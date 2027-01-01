@@ -85,49 +85,40 @@ def test_main_compress_rejects_explicit_model_for_loco_i_before_file_or_codec_wo
     assert not output.exists()
 
 
-@pytest.mark.parametrize(
-    "args",
-    [
-        ["compress", "input.ppm", "-o", "output.mjc", "--predictor", "bogus"],
-        ["compress", "input.ppm", "-o", "output.mjc", "--entropy", "bogus"],
-    ],
-    ids=["predictor", "entropy"],
-)
-def test_main_compress_rejects_unknown_component_ids_before_io_fails(
+def test_main_rejects_invalid_component_ids_and_non_positive_limits_before_work_fails(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    args: list[str],
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(
         main_module,
         "compress_file",
         lambda *_args, **_kwargs: pytest.fail("compress_file must not be called"),
     )
-
-    with pytest.raises(SystemExit) as exc_info:
-        main(args)
-
-    assert exc_info.value.code == 2
-    assert "invalid choice: 'bogus'" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("limit", ["0", "-1"])
-def test_main_benchmark_rejects_non_positive_limit_via_request_schema_fails(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    tmp_path: Path,
-    limit: str,
-) -> None:
     monkeypatch.setattr(
         main_module,
         "run_benchmark",
         lambda *_args, **_kwargs: pytest.fail("run_benchmark must not be called"),
     )
-
-    with pytest.raises(SystemExit) as exc_info:
-        main(["benchmark", str(tmp_path), "--limit", limit])
-
-    assert exc_info.value.code == 2
-    assert "Invalid benchmark request: limit: Input should be greater than 0" in (
-        capsys.readouterr().err
-    )
+    for args, fragment in (
+        (
+            ["compress", "input.ppm", "-o", "output.mjc", "--predictor", "bogus"],
+            "invalid choice: 'bogus'",
+        ),
+        (
+            ["compress", "input.ppm", "-o", "output.mjc", "--entropy", "bogus"],
+            "invalid choice: 'bogus'",
+        ),
+        (
+            ["benchmark", str(tmp_path), "--limit", "0"],
+            "Invalid benchmark request: limit: Input should be greater than 0",
+        ),
+        (
+            ["benchmark", str(tmp_path), "--limit", "-1"],
+            "Invalid benchmark request: limit: Input should be greater than 0",
+        ),
+    ):
+        with pytest.raises(SystemExit) as exc_info:
+            main(args)
+        assert exc_info.value.code == 2
+        assert fragment in capsys.readouterr().err

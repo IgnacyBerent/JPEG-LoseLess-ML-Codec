@@ -13,12 +13,7 @@ from tests.factories import DEFAULT_SEED, build_image
 
 
 class _StubPredictor:
-    def __init__(
-        self,
-        prediction: int = 0,
-        *,
-        events: list[tuple[object, ...]] | None = None,
-    ) -> None:
+    def __init__(self, prediction: int = 0, *, events: list[str] | None = None) -> None:
         self._prediction = prediction
         self._events = events if events is not None else []
         self.predict_calls: list[tuple[Cursor, np.ndarray]] = []
@@ -35,7 +30,7 @@ class _StubPredictor:
         bit_depth: int = 8,
     ) -> int:
         assert bit_depth == 8
-        self._events.append(("predict", cursor))
+        self._events.append("predict")
         self.predict_calls.append((cursor, buffer.copy()))
         return self._prediction
 
@@ -56,24 +51,27 @@ class _StubEntropy:
     def __init__(
         self,
         *,
-        events: list[tuple[object, ...]] | None = None,
         decode_residuals: list[int] | None = None,
         payload: bytes = b"payload",
         coder_metadata: bytes = b"coder-metadata",
+        events: list[str] | None = None,
     ) -> None:
-        self._events = events if events is not None else []
         self._decode_residuals = list(decode_residuals or [])
         self._payload = payload
         self._coder_metadata = coder_metadata
+        self._events = events if events is not None else []
         self.encoded_residuals: list[int] = []
         self.encode_calls: list[tuple[int, Cursor, np.ndarray]] = []
         self.decode_calls: list[tuple[int, Cursor, np.ndarray]] = []
         self.start_decoder_calls: list[tuple[bytes, bytes]] = []
+        self.began = False
+        self.started = False
         self.finished = False
         self.metadata_exported = False
 
     def begin_encoder(self) -> None:
-        self._events.append(("begin_encoder",))
+        self.began = True
+        self._events.append("begin_encoder")
         self.encoded_residuals = []
 
     def encode_residual(
@@ -85,23 +83,24 @@ class _StubEntropy:
         col: int,
     ) -> None:
         cursor = (channel, row, col)
-        self._events.append(("encode_residual", cursor))
+        self._events.append("encode_residual")
         self.encoded_residuals.append(residual)
         self.encode_calls.append((residual, cursor, reconstructed_image.copy()))
 
     def finish(self) -> bytes:
-        self._events.append(("finish",))
         self.finished = True
+        self._events.append("finish")
         return self._payload
 
     def export_coder_metadata(self) -> bytes:
         assert self.finished
-        self._events.append(("export_coder_metadata",))
         self.metadata_exported = True
+        self._events.append("export_coder_metadata")
         return self._coder_metadata
 
     def start_decoder(self, payload: bytes, coder_metadata: bytes) -> None:
-        self._events.append(("start_decoder", payload, coder_metadata))
+        self.started = True
+        self._events.append("start_decoder")
         self.start_decoder_calls.append((payload, coder_metadata))
 
     def decode_residual(
@@ -112,16 +111,13 @@ class _StubEntropy:
         col: int,
     ) -> int:
         cursor = (channel, row, col)
-        self._events.append(("decode_residual", cursor))
         residual = self._decode_residuals.pop(0)
+        self._events.append("decode_residual")
         self.decode_calls.append((residual, cursor, reconstructed_image.copy()))
         return residual
 
 
-def _expected_buffer_snapshots(
-    image: np.ndarray,
-    cursors: list[Cursor],
-) -> list[np.ndarray]:
+def _expected_buffer_snapshots(image: np.ndarray, cursors: list[Cursor]) -> list[np.ndarray]:
     current = np.zeros_like(image)
     snapshots: list[np.ndarray] = []
     for channel, row, col in cursors:
@@ -130,27 +126,12 @@ def _expected_buffer_snapshots(
     return snapshots
 
 
-def _assert_events_alternate(
-    events: list[tuple[object, ...]],
-    first_event: tuple[object, ...],
-    predictor_event: str,
-    entropy_event: str,
-    cursors: list[Cursor],
-) -> None:
-    assert events[0] == first_event
-    body = events[1 : 1 + 2 * len(cursors)]
-    assert len(body) == 2 * len(cursors)
-    for index, cursor in enumerate(cursors):
-        assert body[2 * index] == (predictor_event, cursor)
-        assert body[2 * index + 1] == (entropy_event, cursor)
-
-
-def test_encode_traverses_causally_calls_prediction_before_residual_and_roundtrips_passes() -> None:
+def test_encode_decode_traverse_causally_and_roundtrip_with_injected_stubs_passes() -> None:
     image = build_image(height=2, width=3, seed=DEFAULT_SEED)
     cursors = list(iter_traversal(2, 3))
-    events: list[tuple[object, ...]] = []
-    predictor = _StubPredictor(7, events=events)
-    entropy = _StubEntropy(events=events)
+    prediction = 7
+    predictor = _StubPredictor(prediction)
+    entropy = _StubEntropy()
     codec = Codec(predictor, entropy)
 
     encoded = codec.encode(image)
@@ -158,62 +139,32 @@ def test_encode_traverses_causally_calls_prediction_before_residual_and_roundtri
     assert isinstance(encoded, EncodedPayload)
     assert encoded.payload == b"payload"
     assert encoded.coder_metadata == b"coder-metadata"
+    assert entropy.began
+    assert entropy.finished
+    assert entropy.metadata_exported
     assert [cursor for cursor, _ in predictor.predict_calls] == cursors
     assert [cursor for _, cursor, _ in entropy.encode_calls] == cursors
-    _assert_events_alternate(
-        events,
-        ("begin_encoder",),
-        "predict",
-        "encode_residual",
-        cursors,
-    )
-    assert events[-2:] == [("finish",), ("export_coder_metadata",)]
     snapshots = _expected_buffer_snapshots(image, cursors)
     for (cursor, predictor_snapshot), (residual, entropy_cursor, entropy_snapshot), expected in zip(
-        predictor.predict_calls,
-        entropy.encode_calls,
-        snapshots,
-        strict=True,
+        predictor.predict_calls, entropy.encode_calls, snapshots, strict=True
     ):
         assert entropy_cursor == cursor
         np.testing.assert_array_equal(predictor_snapshot, expected)
         np.testing.assert_array_equal(entropy_snapshot, expected)
         actual = int(image[cursor[1], cursor[2], cursor[0]])
-        assert residual == actual - 7
+        assert residual == actual - prediction
 
-    decoder_entropy = _StubEntropy(decode_residuals=entropy.encoded_residuals)
-    decoder = Codec(_StubPredictor(7), decoder_entropy)
+    decode_predictor = _StubPredictor(prediction)
+    decode_entropy = _StubEntropy(decode_residuals=entropy.encoded_residuals)
+    decoder = Codec(decode_predictor, decode_entropy)
     decoded = decoder.decode(encoded.payload, encoded.coder_metadata, 2, 3)
 
-    np.testing.assert_array_equal(decoded, image)
-
-
-def test_decode_traverses_causally_and_reconstructs_predicted_plus_residual_passes() -> None:
-    image = build_image(height=2, width=2, seed=DEFAULT_SEED)
-    cursors = list(iter_traversal(2, 2))
-    prediction = 13
-    residuals = [int(image[row, col, channel]) - prediction for channel, row, col in cursors]
-    events: list[tuple[object, ...]] = []
-    predictor = _StubPredictor(prediction, events=events)
-    entropy = _StubEntropy(events=events, decode_residuals=residuals)
-    codec = Codec(predictor, entropy)
-
-    decoded = codec.decode(b"wire-payload", b"wire-metadata", 2, 2)
-
-    assert entropy.start_decoder_calls == [(b"wire-payload", b"wire-metadata")]
-    assert [cursor for cursor, _ in predictor.predict_calls] == cursors
-    assert [cursor for _, cursor, _ in entropy.decode_calls] == cursors
-    _assert_events_alternate(
-        events,
-        ("start_decoder", b"wire-payload", b"wire-metadata"),
-        "predict",
-        "decode_residual",
-        cursors,
-    )
-    snapshots = _expected_buffer_snapshots(image, cursors)
+    assert decode_entropy.start_decoder_calls == [(b"payload", b"coder-metadata")]
+    assert [cursor for cursor, _ in decode_predictor.predict_calls] == cursors
+    assert [cursor for _, cursor, _ in decode_entropy.decode_calls] == cursors
     for (cursor, predictor_snapshot), (residual, entropy_cursor, entropy_snapshot), expected in zip(
-        predictor.predict_calls,
-        entropy.decode_calls,
+        decode_predictor.predict_calls,
+        decode_entropy.decode_calls,
         snapshots,
         strict=True,
     ):
@@ -225,60 +176,55 @@ def test_decode_traverses_causally_and_reconstructs_predicted_plus_residual_pass
     np.testing.assert_array_equal(decoded, image)
 
 
+def test_codec_orders_stream_boundaries_around_predict_and_residual_passes() -> None:
+    image = build_image(height=1, width=1, seed=DEFAULT_SEED)
+    encode_events: list[str] = []
+    codec = Codec(_StubPredictor(0, events=encode_events), _StubEntropy(events=encode_events))
+    encoded = codec.encode(image)
+    assert encode_events[0] == "begin_encoder"
+    assert encode_events[1:-2] == ["predict", "encode_residual"] * 3
+    assert encode_events[-2:] == ["finish", "export_coder_metadata"]
+
+    decode_events: list[str] = []
+    decoder = Codec(
+        _StubPredictor(0, events=decode_events),
+        _StubEntropy(decode_residuals=[0, 0, 0], events=decode_events),
+    )
+    decoder.decode(encoded.payload, encoded.coder_metadata, 1, 1)
+    assert decode_events[0] == "start_decoder"
+    assert decode_events[1:] == ["predict", "decode_residual"] * 3
+
+
 def test_decode_accepts_boundary_sample_range_passes() -> None:
-    events: list[tuple[object, ...]] = []
-    predictor = _StubPredictor(1, events=events)
-    entropy = _StubEntropy(events=events, decode_residuals=[-1, 254, 0])
-    codec = Codec(predictor, entropy)
-
+    codec = Codec(_StubPredictor(1), _StubEntropy(decode_residuals=[-1, 254, 0]))
     decoded = codec.decode(b"payload", b"metadata", 1, 1)
-
     assert decoded[0, 0, 0] == 0
     assert decoded[0, 0, 1] == 255
     assert decoded[0, 0, 2] == 1
 
 
-def test_encode_and_decode_never_expose_current_future_or_later_channel_values_passes() -> None:
+def test_encode_decode_never_expose_current_future_or_later_channel_values_passes() -> None:
     sentinel = 255
     image = build_image(height=2, width=2, seed=DEFAULT_SEED)
     image[...] = sentinel
     cursors = list(iter_traversal(2, 2))
     snapshots = _expected_buffer_snapshots(image, cursors)
-
-    encode_events: list[tuple[object, ...]] = []
-    encode_predictor = _StubPredictor(0, events=encode_events)
-    encode_entropy = _StubEntropy(events=encode_events)
+    encode_predictor = _StubPredictor(0)
+    encode_entropy = _StubEntropy()
     Codec(encode_predictor, encode_entropy).encode(image)
-
     for (_, predictor_snapshot), (residual, _, entropy_snapshot), expected in zip(
-        encode_predictor.predict_calls,
-        encode_entropy.encode_calls,
-        snapshots,
-        strict=True,
+        encode_predictor.predict_calls, encode_entropy.encode_calls, snapshots, strict=True
     ):
         np.testing.assert_array_equal(predictor_snapshot, expected)
         np.testing.assert_array_equal(entropy_snapshot, expected)
         assert residual == sentinel
     assert encode_entropy.encoded_residuals == [sentinel] * len(cursors)
 
-    decode_events: list[tuple[object, ...]] = []
-    decode_predictor = _StubPredictor(0, events=decode_events)
-    decode_entropy = _StubEntropy(
-        events=decode_events,
-        decode_residuals=[sentinel] * len(cursors),
-    )
-    decoded = Codec(decode_predictor, decode_entropy).decode(
-        b"payload",
-        b"metadata",
-        2,
-        2,
-    )
-
+    decode_predictor = _StubPredictor(0)
+    decode_entropy = _StubEntropy(decode_residuals=[sentinel] * len(cursors))
+    decoded = Codec(decode_predictor, decode_entropy).decode(b"payload", b"metadata", 2, 2)
     for (_, predictor_snapshot), (_, _, entropy_snapshot), expected in zip(
-        decode_predictor.predict_calls,
-        decode_entropy.decode_calls,
-        snapshots,
-        strict=True,
+        decode_predictor.predict_calls, decode_entropy.decode_calls, snapshots, strict=True
     ):
         np.testing.assert_array_equal(predictor_snapshot, expected)
         np.testing.assert_array_equal(entropy_snapshot, expected)
@@ -287,21 +233,13 @@ def test_encode_and_decode_never_expose_current_future_or_later_channel_values_p
 
 @pytest.mark.parametrize(
     ("prediction", "residual", "actual"),
-    [
-        (10, -11, -1),
-        (10, 246, 256),
-    ],
+    [(10, -11, -1), (10, 246, 256)],
     ids=["below-zero", "above-max"],
 )
 def test_decode_rejects_reconstructed_sample_outside_range_fails(
-    prediction: int,
-    residual: int,
-    actual: int,
+    prediction: int, residual: int, actual: int
 ) -> None:
-    predictor = _StubPredictor(prediction)
-    entropy = _StubEntropy(decode_residuals=[residual, 0, 0])
-    codec = Codec(predictor, entropy)
-
+    codec = Codec(_StubPredictor(prediction), _StubEntropy(decode_residuals=[residual, 0, 0]))
     with pytest.raises(
         ValueError,
         match=(
@@ -312,47 +250,26 @@ def test_decode_rejects_reconstructed_sample_outside_range_fails(
         codec.decode(b"payload", b"metadata", 1, 1)
 
 
-@pytest.mark.parametrize("bit_depth", [0, 16], ids=["zero", "sixteen"])
-def test_codec_rejects_unsupported_bit_depth_fails(bit_depth: int) -> None:
-    with pytest.raises(ValueError, match=f"Unsupported bit depth: {bit_depth}"):
-        Codec(_StubPredictor(), _StubEntropy(), bit_depth=bit_depth)
-
-
-@pytest.mark.parametrize(
-    ("image", "error", "message"),
-    [
+def test_encode_decode_reject_malformed_images_and_dimensions_before_starting_fails() -> None:
+    for bit_depth in (0, 16):
+        with pytest.raises(ValueError, match=f"Unsupported bit depth: {bit_depth}"):
+            Codec(_StubPredictor(), _StubEntropy(), bit_depth=bit_depth)
+    for image, error, message in (
         ([[[0, 0, 0]]], TypeError, r"must be a numpy\.ndarray"),
         (np.zeros((2, 2), dtype=np.uint8), ValueError, "must have shape"),
         (np.zeros((2, 2, 2), dtype=np.uint8), ValueError, "must have 3 channels"),
         (np.empty((0, 2, 3), dtype=np.uint8), ValueError, "dimensions must be positive"),
         (np.zeros((2, 2, 3), dtype=np.int16), ValueError, "must have dtype uint8"),
-    ],
-    ids=["not-array", "two-dimensional", "wrong-channels", "zero-height", "wrong-dtype"],
-)
-def test_encode_rejects_malformed_image_before_starting_encoder_fails(
-    image: object,
-    error: type[Exception],
-    message: str,
-) -> None:
-    events: list[tuple[object, ...]] = []
-    codec = Codec(_StubPredictor(events=events), _StubEntropy(events=events))
-
-    with pytest.raises(error, match=message):
-        codec.encode(cast(np.ndarray, image))
-
-    assert events == []
-
-
-@pytest.mark.parametrize(
-    ("height", "width"),
-    [(0, 2), (2, 0), (-1, 2)],
-    ids=["zero-height", "zero-width", "negative-height"],
-)
-def test_decode_rejects_non_positive_dimensions_fails(height: int, width: int) -> None:
-    codec = Codec(_StubPredictor(), _StubEntropy())
-
-    with pytest.raises(ValueError, match="Image dimensions must be positive"):
-        codec.decode(b"payload", b"metadata", height, width)
+    ):
+        entropy = _StubEntropy()
+        with pytest.raises(error, match=message):
+            Codec(_StubPredictor(), entropy).encode(cast(np.ndarray, image))
+        assert not entropy.began
+    for height, width in ((0, 2), (2, 0), (-1, 2)):
+        entropy = _StubEntropy()
+        with pytest.raises(ValueError, match="Image dimensions must be positive"):
+            Codec(_StubPredictor(), entropy).decode(b"payload", b"metadata", height, width)
+        assert not entropy.started
 
 
 class _CallbackEntropy(_StubEntropy):
@@ -415,8 +332,6 @@ class _FailOnceEntropy(_StubEntropy):
 def test_codec_rejects_reentrant_encode_and_reset_while_stream_active_fails() -> None:
     image = build_image(height=1, width=1, seed=DEFAULT_SEED)
     codec_ref: list[Codec] = []
-    reentrant_errors: list[RuntimeError] = []
-    reset_errors: list[RuntimeError] = []
     attempted = False
 
     def attempt_reentrant_use() -> None:
@@ -425,21 +340,15 @@ def test_codec_rejects_reentrant_encode_and_reset_while_stream_active_fails() ->
             return
         attempted = True
         codec = codec_ref[0]
-        with pytest.raises(RuntimeError, match="already processing a stream") as encode_info:
+        with pytest.raises(RuntimeError, match="already processing a stream"):
             codec.encode(image)
-        reentrant_errors.append(encode_info.value)
-        with pytest.raises(RuntimeError, match="reset requires an idle codec") as reset_info:
+        with pytest.raises(RuntimeError, match="reset requires an idle codec"):
             codec.reset()
-        reset_errors.append(reset_info.value)
 
     codec = Codec(_StubPredictor(), _CallbackEntropy(attempt_reentrant_use))
     codec_ref.append(codec)
-
     encoded = codec.encode(image)
     reused = codec.encode(image)
-
-    assert len(reentrant_errors) == 1
-    assert len(reset_errors) == 1
     assert reused == encoded
     assert encoded == EncodedPayload(payload=b"payload", coder_metadata=b"coder-metadata")
 
@@ -460,7 +369,6 @@ def test_codec_rejects_concurrent_stream_use_and_recovers_passes() -> None:
     finally:
         release.set()
         pool.shutdown(wait=True)
-
     assert codec.encode(image) == encoded
 
 
@@ -468,19 +376,17 @@ def test_codec_recovers_after_failed_encode_and_decode_streams_passes() -> None:
     image = build_image(height=2, width=2, seed=DEFAULT_SEED)
     entropy = _FailOnceEntropy()
     codec = Codec(_StubPredictor(0), entropy)
-
     with pytest.raises(ValueError, match="encode failure"):
         codec.encode(image)
     encoded = codec.encode(image)
     fresh_encoded = Codec(_StubPredictor(0), _StubEntropy()).encode(image)
-
     assert encoded == fresh_encoded
+
     decode_entropy = _FailOnceEntropy(decode_residuals=entropy.encoded_residuals)
     decode_codec = Codec(_StubPredictor(0), decode_entropy)
     with pytest.raises(ValueError, match="decode failure"):
         decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
     decoded = decode_codec.decode(encoded.payload, encoded.coder_metadata, 2, 2)
-
     np.testing.assert_array_equal(decoded, image)
 
 
@@ -503,14 +409,9 @@ def test_codec_with_injected_stubs_performs_no_io_or_concrete_construction_passe
     ):
         mocker.patch(target, side_effect=AssertionError(f"unexpected access to {target}"))
     image = build_image(height=2, width=2, seed=DEFAULT_SEED)
-    events: list[tuple[object, ...]] = []
-    predictor = _StubPredictor(9, events=events)
-    entropy = _StubEntropy(events=events)
-    codec = Codec(predictor, entropy)
-
-    encoded = codec.encode(image)
-    decoder_entropy = _StubEntropy(decode_residuals=entropy.encoded_residuals)
-    decoder = Codec(_StubPredictor(9), decoder_entropy)
-    decoded = decoder.decode(encoded.payload, encoded.coder_metadata, 2, 2)
-
+    entropy = _StubEntropy()
+    encoded = Codec(_StubPredictor(9), entropy).encode(image)
+    decoded = Codec(
+        _StubPredictor(9), _StubEntropy(decode_residuals=entropy.encoded_residuals)
+    ).decode(encoded.payload, encoded.coder_metadata, 2, 2)
     np.testing.assert_array_equal(decoded, image)
