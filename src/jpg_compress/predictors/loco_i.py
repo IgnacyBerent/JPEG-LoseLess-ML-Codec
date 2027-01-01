@@ -1,7 +1,8 @@
 """MED/LOCO-I baseline predictor over shared causal neighborhoods.
 
 Implements the classical median-edge predictor under stable ID ``loco_i`` with
-no model bundle (C-ADR-0002, C-ADR-0004, P-ADR-0001, P-ADR-0006). Neighbors and
+no model bundle (C-ADR-0002, C-ADR-0004, C-ADR-0007, P-ADR-0001, P-ADR-0006).
+Neighbors and
 boundaries come from the shared causal helper in ``jpg_compress.utils.pixels``;
 final predictions use the shared clamp helper.
 """
@@ -40,8 +41,8 @@ MED_OFFSETS: Final[tuple[SpatialOffset, ...]] = (
 class LocoIPredictor:
     """Concrete MED/LOCO-I predictor implementing the codec protocol.
 
-    Satisfies the injected ``Predictor`` protocol under stable wire ID
-    ``loco_i`` and requires no model bundle.
+    Satisfies the injected ``Predictor`` and ``TrustedPredictor`` protocols
+    under stable wire ID ``loco_i`` and requires no model bundle.
     """
 
     predictor_id: Final = PREDICTOR_ID

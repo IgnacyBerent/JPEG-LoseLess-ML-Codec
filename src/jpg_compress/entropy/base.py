@@ -4,11 +4,15 @@ Defines the injected ``EntropyCoder`` protocol, the facade composition contract
 of E-ADR-0004 and the selected entropy coders of E-ADR-0001/E-ADR-0005, plus the
 pure ``EntropyBackend`` and ``ResidualMapper`` contracts. Backends accept only
 symbol/context IDs and bypass bits and never read pixels or own mapping logic.
+Explicit ``Trusted*`` protocols expose the codec-validated hot paths of
+C-ADR-0007; public-only collaborators are adapted at composition boundaries.
 """
 
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+
+from jpg_compress.utils.pixels import DEFAULT_BIT_DEPTH, Cursor
 
 
 @runtime_checkable
@@ -73,6 +77,36 @@ class EntropyCoder(Protocol):
 
 
 @runtime_checkable
+class TrustedEntropyCoder(EntropyCoder, Protocol):
+    """Entropy coder exposing codec-validated hot-path residual operations.
+
+    The codec loop calls these methods only with validated buffers, cursors and
+    decode sample bounds (C-ADR-0007).
+    """
+
+    def encode_residual_trusted(
+        self,
+        residual: int,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> None:
+        """Encode one residual using prevalidated codec inputs."""
+        ...
+
+    def decode_residual_trusted(
+        self,
+        reconstructed_image: np.ndarray,
+        channel: int,
+        row: int,
+        col: int,
+    ) -> int:
+        """Decode one residual using a prevalidated codec buffer and cursor."""
+        ...
+
+
+@runtime_checkable
 class ResidualMapper(Protocol):
     """Deterministic invertible residual mapper injected into the facade."""
 
@@ -87,6 +121,34 @@ class ResidualMapper(Protocol):
 
     def decode(self, symbol: int) -> int:
         """Inverse-map a backend representation to a signed residual."""
+        ...
+
+
+@runtime_checkable
+class HybridTokenComponents(Protocol):
+    """Structural view of a hybrid token/sign/mantissa mapping result."""
+
+    token: int
+    sign: int
+    mantissa: int
+
+
+@runtime_checkable
+class TrustedResidualMapper(ResidualMapper, Protocol):
+    """Mapper exposing codec-validated hot-path mapping operations."""
+
+    def encode_trusted(self, residual: int) -> object:
+        """Map a prevalidated signed residual without public type checks."""
+        ...
+
+    def decode_trusted(
+        self,
+        symbol: int,
+        sign: int = 0,
+        mantissa: int = 0,
+        /,
+    ) -> int:
+        """Inverse-map prevalidated backend representation components."""
         ...
 
 
@@ -166,4 +228,78 @@ class EntropyBackend(Protocol):
         Returns:
             The unsigned integer assembled from the next ``nbits`` bits.
         """
+        ...
+
+
+@runtime_checkable
+class TrustedEntropyBackend(EntropyBackend, Protocol):
+    """Backend exposing codec-validated symbol hot-path operations."""
+
+    def encode_symbol_trusted(self, symbol: int, context: int) -> None:
+        """Encode a validated symbol/context pair without public type checks."""
+        ...
+
+    def decode_symbol_trusted(self, context: int) -> int:
+        """Decode a symbol for a validated context ID."""
+        ...
+
+
+@runtime_checkable
+class ContextModelContract(Protocol):
+    """Public causal context-model operations consumed by the facade."""
+
+    @property
+    def context_model_id(self) -> str:
+        """Return the stable wire context-model ID."""
+        ...
+
+    @property
+    def context_count(self) -> int:
+        """Return the positive number of context states."""
+        ...
+
+    @property
+    def bias_correction_enabled(self) -> bool:
+        """Return whether causal bias correction is configured."""
+        ...
+
+    def context_at(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> int:
+        """Compute the context ID for one subpixel with public validation."""
+        ...
+
+    def reset_bias(self) -> None:
+        """Clear per-context bias statistics for a fresh image."""
+        ...
+
+    def apply_bias(self, raw_residual: int, context: int) -> int:
+        """Apply encoder-side bias correction."""
+        ...
+
+    def remove_bias(self, adjusted_residual: int, context: int) -> int:
+        """Undo decoder-side bias correction."""
+        ...
+
+    def update_bias(self, raw_residual: int, context: int) -> None:
+        """Update encoder or decoder bias state with one raw residual."""
+        ...
+
+
+@runtime_checkable
+class TrustedContextModel(ContextModelContract, Protocol):
+    """Context model exposing codec-validated context lookup."""
+
+    def context_at_trusted(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = DEFAULT_BIT_DEPTH,
+    ) -> int:
+        """Compute the context ID for a codec-validated buffer and cursor."""
         ...

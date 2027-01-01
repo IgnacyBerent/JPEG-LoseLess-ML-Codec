@@ -9,7 +9,18 @@ from typing import cast
 import numpy as np
 import pytest
 
-from jpg_compress.entropy import EntropyBackend, EntropyCoder, EntropyCoderFacade, ResidualMapper
+from jpg_compress.entropy import (
+    EntropyBackend,
+    EntropyCoder,
+    EntropyCoderFacade,
+    PublicContextModelAdapter,
+    PublicEntropyBackendAdapter,
+    PublicResidualMapperAdapter,
+    ResidualMapper,
+    TrustedContextModel,
+    TrustedEntropyBackend,
+    TrustedResidualMapper,
+)
 from jpg_compress.entropy.context import (
     BIAS_RESCALE_THRESHOLD,
     CONTEXT_COUNT,
@@ -110,6 +121,12 @@ class _RecordingBackend:
     def decode_bypass(self, nbits: int) -> int:
         self.events.append(("decode_bypass", nbits))
         return self._decode_bypass_values.popleft()
+
+    def encode_symbol_trusted(self, symbol: int, context: int) -> None:
+        self.encode_symbol(symbol, context)
+
+    def decode_symbol_trusted(self, context: int) -> int:
+        return self.decode_symbol(context)
 
 
 class _RecordingMapper:
@@ -256,10 +273,10 @@ class _StaticHybridMapper:
     def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
         return HybridTokenMapper().decode(symbol, sign, mantissa)
 
-    def _encode_trusted(self, _residual: int) -> HybridToken:
+    def encode_trusted(self, _residual: int) -> HybridToken:
         return HybridToken(self._token, self._sign, self._mantissa)
 
-    def _decode_trusted(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
+    def decode_trusted(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
         return HybridTokenMapper().decode(symbol, sign, mantissa)
 
 
@@ -325,9 +342,7 @@ def _encode_facade_trusted(
     cursors = list(iter_traversal(height, width))
     facade.begin_encoder()
     for (channel, row, col), residual in zip(cursors, residuals, strict=True):
-        facade._encode_residual_trusted(  # noqa: SLF001 - trusted codec path contract
-            residual, buffer, channel, row, col
-        )
+        facade.encode_residual_trusted(residual, buffer, channel, row, col)
     payload = facade.finish()
     return payload, facade.export_coder_metadata()
 
@@ -341,9 +356,7 @@ def _decode_facade_trusted(
     height, width = buffer.shape[0], buffer.shape[1]
     facade.start_decoder(payload, metadata)
     return [
-        facade._decode_residual_trusted(  # noqa: SLF001 - trusted codec path contract
-            buffer, channel, row, col
-        )
+        facade.decode_residual_trusted(buffer, channel, row, col)
         for channel, row, col in iter_traversal(height, width)
     ]
 
@@ -422,11 +435,13 @@ def test_facade_accepts_compatible_components_and_starts_encoder_with_expected_a
     expected_alphabet: int,
 ) -> None:
     enabled = bool(bias_enabled)
-    context = cast(
-        ContextModel,
-        _stub_context_attrs(context_count=context_count, bias_correction_enabled=enabled),
+    context = PublicContextModelAdapter(
+        cast(
+            ContextModel,
+            _stub_context_attrs(context_count=context_count, bias_correction_enabled=enabled),
+        )
     )
-    mapper = cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id))
+    mapper = PublicResidualMapperAdapter(cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id)))
     backend = _RecordingBackend(backend_id, backend_mapper_id)
     facade = EntropyCoderFacade(mapper, context, backend, bias_correction=enabled)
     facade.begin_encoder()
@@ -454,9 +469,9 @@ def test_facade_accepts_compatible_components_and_starts_encoder_with_expected_a
 def test_facade_rejects_incompatible_backend_mapper_composition_fails(
     mapper_id: str, backend_id: str, backend_mapper_id: str, message: str
 ) -> None:
-    mapper = cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id))
+    mapper = PublicResidualMapperAdapter(cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id)))
     backend = _RecordingBackend(backend_id, backend_mapper_id)
-    context = cast(ContextModel, _stub_context_attrs())
+    context = PublicContextModelAdapter(cast(ContextModel, _stub_context_attrs()))
     with pytest.raises(ValueError, match=re.escape(message)):
         EntropyCoderFacade(mapper, context, backend)
 
@@ -530,9 +545,9 @@ def test_facade_rejects_invalid_component_ids_and_bias_configuration_fails() -> 
         values = {**defaults, **overrides}
         with pytest.raises(ValueError, match=re.escape(message)):
             EntropyCoderFacade(
-                cast(ResidualMapper, values["mapper"]),
-                cast(ContextModel, values["context"]),
-                cast(EntropyBackend, values["backend"]),
+                PublicResidualMapperAdapter(cast(ResidualMapper, values["mapper"])),
+                PublicContextModelAdapter(cast(ContextModel, values["context"])),
+                PublicEntropyBackendAdapter(cast(EntropyBackend, values["backend"])),
             )
 
     bias_cases = [
@@ -555,12 +570,6 @@ def test_facade_rejects_invalid_component_ids_and_bias_configuration_fails() -> 
             False,
             ValueError,
             "does not match injected context model",
-        ),
-        (
-            {"context_model_id": CONTEXT_MODEL_ID, "context_count": 3},
-            True,
-            ValueError,
-            "requires an injected context model exposing bias_correction_enabled",
         ),
         (
             {
@@ -597,7 +606,7 @@ def test_facade_rejects_invalid_component_ids_and_bias_configuration_fails() -> 
         with pytest.raises(error, match=re.escape(message)):
             EntropyCoderFacade(
                 ZigzagMapper(),
-                cast(ContextModel, SimpleNamespace(**attrs)),
+                PublicContextModelAdapter(cast(ContextModel, SimpleNamespace(**attrs))),
                 _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID),
                 bias_correction=cast(bool | None, bias_arg),
             )
@@ -618,9 +627,14 @@ def test_facade_resolves_bias_correction_from_context_model_passes(
 ) -> None:
     expected_flag = bool(expected)
     model_enabled = bool(model_flag)
-    context = cast(
-        ContextModel,
-        _stub_context_attrs(context_count=CONTEXT_COUNT, bias_correction_enabled=model_enabled),
+    context = PublicContextModelAdapter(
+        cast(
+            ContextModel,
+            _stub_context_attrs(
+                context_count=CONTEXT_COUNT,
+                bias_correction_enabled=model_enabled,
+            ),
+        )
     )
     backend = _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID)
     facade = EntropyCoderFacade(
@@ -823,7 +837,7 @@ def _hybrid_decode_streams(tokens: list[HybridToken]) -> tuple[list[int], list[i
 
 
 @pytest.mark.parametrize("case", ["zigzag", "zigzag-bias"], ids=["zigzag", "zigzag-bias"])
-def test_facade_zigzag_trusted_paths_match_public_methods_and_cover_fallbacks_passes(
+def test_facade_zigzag_trusted_paths_match_public_methods_and_explicit_adapters_passes(
     case: str,
 ) -> None:
     buffer = build_image(height=2, width=3, seed=DEFAULT_SEED)
@@ -846,22 +860,26 @@ def test_facade_zigzag_trusted_paths_match_public_methods_and_cover_fallbacks_pa
         GolombRiceBackend(),
         bias_correction=bias_correction,
     )
-    public_only = EntropyCoderFacade(
-        cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper())),
-        cast(ContextModel, _PublicOnlyContextModel(ContextModel(bias_correction=bias_correction))),
-        cast(EntropyBackend, _PublicOnlyGolombRiceBackend()),
+    adapted = EntropyCoderFacade(
+        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper()))),
+        PublicContextModelAdapter(
+            cast(
+                ContextModel, _PublicOnlyContextModel(ContextModel(bias_correction=bias_correction))
+            )
+        ),
+        PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend())),
         bias_correction=bias_correction,
     )
     public_result = _encode_facade(public, residuals, buffer)
     trusted_result = _encode_facade_trusted(trusted, residuals, buffer)
-    fallback_result = _encode_facade_trusted(public_only, residuals, buffer)
-    assert public_result == trusted_result == fallback_result
+    adapted_result = _encode_facade_trusted(adapted, residuals, buffer)
+    assert public_result == trusted_result == adapted_result
     assert _decode_facade(public, *public_result, buffer) == residuals
     assert _decode_facade_trusted(trusted, *trusted_result, buffer) == residuals
-    assert _decode_facade_trusted(public_only, *fallback_result, buffer) == residuals
+    assert _decode_facade_trusted(adapted, *adapted_result, buffer) == residuals
 
 
-def test_facade_hybrid_trusted_paths_match_public_and_fallback_emissions_passes() -> None:
+def test_facade_hybrid_trusted_paths_match_public_and_explicit_adapter_emissions_passes() -> None:
     buffer = build_image(height=2, width=3, seed=DEFAULT_SEED)
     residuals = [0, 1, -1, 3, -3, -255, 255, -128, 127, 2, -2, 4, -4, 64, -64, 5, -5, 0]
     mapper = HybridTokenMapper()
@@ -871,20 +889,20 @@ def test_facade_hybrid_trusted_paths_match_public_and_fallback_emissions_passes(
     assert HybridToken(2, 1, 1) in tokens
     trusted_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
     public_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    fallback_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
+    adapted_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
     trusted = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), trusted_backend)
     public = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), public_backend)
-    fallback = EntropyCoderFacade(
-        cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper())),
-        cast(ContextModel, _PublicOnlyContextModel(ContextModel())),
-        cast(EntropyBackend, fallback_backend),
+    adapted = EntropyCoderFacade(
+        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))),
+        PublicContextModelAdapter(cast(ContextModel, _PublicOnlyContextModel(ContextModel()))),
+        PublicEntropyBackendAdapter(cast(EntropyBackend, adapted_backend)),
     )
     public_result = _encode_facade(public, residuals, buffer)
     trusted_result = _encode_facade_trusted(trusted, residuals, buffer)
-    fallback_result = _encode_facade_trusted(fallback, residuals, buffer)
-    assert public_result == trusted_result == fallback_result
+    adapted_result = _encode_facade_trusted(adapted, residuals, buffer)
+    assert public_result == trusted_result == adapted_result
     expected_encode = _expected_hybrid_encode_events(buffer, tokens)
-    for backend in (trusted_backend, public_backend, fallback_backend):
+    for backend in (trusted_backend, public_backend, adapted_backend):
         assert [
             event for event in backend.events if event[0] in {"encode_symbol", "encode_bypass"}
         ] == expected_encode
@@ -901,14 +919,14 @@ def test_facade_hybrid_trusted_paths_match_public_and_fallback_emissions_passes(
     ]
     public_decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), decode_backends[0])
     trusted_decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), decode_backends[1])
-    fallback_decoder = EntropyCoderFacade(
-        cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper())),
-        cast(ContextModel, _PublicOnlyContextModel(ContextModel())),
-        cast(EntropyBackend, decode_backends[2]),
+    adapted_decoder = EntropyCoderFacade(
+        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))),
+        PublicContextModelAdapter(cast(ContextModel, _PublicOnlyContextModel(ContextModel()))),
+        PublicEntropyBackendAdapter(cast(EntropyBackend, decode_backends[2])),
     )
     assert _decode_facade(public_decoder, *public_result, buffer) == residuals
     assert _decode_facade_trusted(trusted_decoder, *trusted_result, buffer) == residuals
-    assert _decode_facade_trusted(fallback_decoder, *fallback_result, buffer) == residuals
+    assert _decode_facade_trusted(adapted_decoder, *adapted_result, buffer) == residuals
     expected_decode = _expected_hybrid_decode_events(buffer, tokens)
     for backend in decode_backends:
         assert [
@@ -916,13 +934,96 @@ def test_facade_hybrid_trusted_paths_match_public_and_fallback_emissions_passes(
         ] == expected_decode
 
 
+def test_explicit_public_mapper_and_context_adapters_delegate_to_validated_methods_passes() -> None:
+    zigzag = PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper())))
+    assert isinstance(zigzag, TrustedResidualMapper)
+    assert zigzag.mapper_id == ZIGZAG_MAPPER_ID
+    assert zigzag.encode(-3) == zigzag.encode_trusted(-3) == 5
+    assert zigzag.decode(5) == zigzag.decode_trusted(5) == -3
+
+    hybrid = PublicResidualMapperAdapter(
+        cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))
+    )
+    assert hybrid.mapper_id == HYBRID_TOKEN_MAPPER_ID
+    assert hybrid.encode(-255) == hybrid.encode_trusted(-255) == HybridToken(8, 1, 127)
+    assert hybrid.decode(8, 1, 127) == hybrid.decode_trusted(8, 1, 127) == -255
+    with pytest.raises(ValueError, match=r"Hybrid token residual must be in \[-255, 255\]"):
+        hybrid.encode_trusted(1000)
+
+    cursor: Cursor = (1, 2, 3)
+    buffer = build_image(height=3, width=4, seed=DEFAULT_SEED)
+    expected_context = compute_context(buffer, cursor)
+    model = ContextModel(bias_correction=True)
+    context = PublicContextModelAdapter(_PublicOnlyContextModel(model))
+    assert isinstance(context, TrustedContextModel)
+    assert context.context_model_id == CONTEXT_MODEL_ID
+    assert context.context_count == CONTEXT_COUNT
+    assert context.bias_correction_enabled is True
+    assert context.context_at(buffer, cursor) == expected_context
+    assert context.context_at_trusted(buffer, cursor) == expected_context
+    context.update_bias(-10, expected_context)
+    assert context.apply_bias(5, expected_context) == 15
+    assert context.remove_bias(1, expected_context) == -9
+    context.reset_bias()
+    assert model.bias_count(expected_context) == 0
+    assert model.bias_sum(expected_context) == 0
+    with pytest.raises(ValueError, match=r"outside a 3x4 image"):
+        context.context_at(buffer, (0, 3, 0))
+    with pytest.raises(ValueError, match=r"outside a 3x4 image"):
+        context.context_at_trusted(buffer, (0, 3, 0))
+
+
+def test_explicit_public_backend_adapter_delegates_to_validated_methods_passes() -> None:
+    backend = PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend()))
+    assert isinstance(backend, TrustedEntropyBackend)
+    assert backend.backend_id == GOLOMB_RICE_BACKEND_ID
+    assert backend.mapper_id == ZIGZAG_MAPPER_ID
+    backend.start_encoder(context_count=2, alphabet_size=16)
+    backend.encode_symbol(3, 0)
+    backend.encode_symbol_trusted(5, 1)
+    with pytest.raises(ValueError, match=r"Symbol must be in \[0, 15\]"):
+        backend.encode_symbol_trusted(16, 0)
+    with pytest.raises(NotImplementedError, match="encode_bypass"):
+        backend.encode_bypass(1, 1)
+    metadata, payload = backend.finish()
+    decoder = PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend()))
+    decoder.start_decoder(metadata, payload)
+    assert decoder.decode_symbol(0) == 3
+    assert decoder.decode_symbol_trusted(1) == 5
+    with pytest.raises(ValueError, match=r"Context ID must be in \[0, 1\]"):
+        decoder.decode_symbol_trusted(2)
+    with pytest.raises(NotImplementedError, match="decode_bypass"):
+        decoder.decode_bypass(1)
+
+
+def test_facade_rejects_unadapted_public_collaborators_fails() -> None:
+    public_mapper = cast(
+        TrustedResidualMapper,
+        cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper())),
+    )
+    public_context = cast(
+        TrustedContextModel,
+        cast(ContextModel, _PublicOnlyContextModel(ContextModel())),
+    )
+    public_backend = cast(
+        TrustedEntropyBackend,
+        cast(EntropyBackend, _PublicOnlyGolombRiceBackend()),
+    )
+    with pytest.raises(TypeError, match="TrustedResidualMapper"):
+        EntropyCoderFacade(public_mapper, ContextModel(), GolombRiceBackend())
+    with pytest.raises(TypeError, match="TrustedContextModel"):
+        EntropyCoderFacade(ZigzagMapper(), public_context, GolombRiceBackend())
+    with pytest.raises(TypeError, match="TrustedEntropyBackend"):
+        EntropyCoderFacade(ZigzagMapper(), ContextModel(), public_backend)
+
+
 def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_modes_fails() -> None:
     buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
     facade = _real_facade()
     with pytest.raises(RuntimeError, match="Entropy encoder is not active"):
-        facade._encode_residual_trusted(0, buffer, 0, 0, 0)  # noqa: SLF001
+        facade.encode_residual_trusted(0, buffer, 0, 0, 0)
     with pytest.raises(RuntimeError, match="Entropy decoder is not active"):
-        facade._decode_residual_trusted(buffer, 0, 0, 0)  # noqa: SLF001
+        facade.decode_residual_trusted(buffer, 0, 0, 0)
 
     for mapper, message in (
         (_StaticHybridMapper(1, 2, 0), "Hybrid sign bit must be 0 or 1"),
@@ -930,22 +1031,22 @@ def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_mode
         (_StaticHybridMapper(9, 0, 0), r"Symbol must be in \[0, 8\]"),
     ):
         bad_facade = EntropyCoderFacade(
-            cast(ResidualMapper, mapper),
+            mapper,
             ContextModel(),
-            cast(EntropyBackend, _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)),
+            _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID),
         )
         bad_facade.begin_encoder()
         with pytest.raises(ValueError, match=message):
-            bad_facade._encode_residual_trusted(1, buffer, 0, 0, 0)  # noqa: SLF001
+            bad_facade.encode_residual_trusted(1, buffer, 0, 0, 0)
 
     real_hybrid = EntropyCoderFacade(
         HybridTokenMapper(),
         ContextModel(),
-        cast(EntropyBackend, _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)),
+        _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID),
     )
     real_hybrid.begin_encoder()
     with pytest.raises(ValueError, match=r"Hybrid token residual must be in \[-255, 255\]"):
-        real_hybrid._encode_residual_trusted(1000, buffer, 0, 0, 0)  # noqa: SLF001
+        real_hybrid.encode_residual_trusted(1000, buffer, 0, 0, 0)
 
     backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID, decode_symbols=[9])
     decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), backend)
@@ -954,7 +1055,7 @@ def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_mode
     metadata = decoder.export_coder_metadata()
     decoder.start_decoder(payload, metadata)
     with pytest.raises(ValueError, match=r"Hybrid token must be in \[0, 8\]"):
-        decoder._decode_residual_trusted(buffer, 0, 0, 0)  # noqa: SLF001
+        decoder.decode_residual_trusted(buffer, 0, 0, 0)
 
 
 def test_facade_bias_correction_roundtrip_reset_and_disabled_paths_passes() -> None:
@@ -1018,7 +1119,7 @@ def test_facade_bias_correction_roundtrip_reset_and_disabled_paths_passes() -> N
         backend = _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID)
         facade = EntropyCoderFacade(
             ZigzagMapper(),
-            cast(ContextModel, context_model),
+            context_model,
             backend,
             bias_correction=bias_arg,
         )
@@ -1269,7 +1370,9 @@ def test_start_decoder_rejects_metadata_mismatched_with_injected_components_fail
     with pytest.raises(RuntimeError, match="Entropy decoder is not active"):
         wrong_backend.decode_residual(buffer, 0, 0, 0)
 
-    stub_context = cast(ContextModel, _stub_context_attrs(context_count=5))
+    stub_context = PublicContextModelAdapter(
+        cast(ContextModel, _stub_context_attrs(context_count=5))
+    )
     stub_backend = _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID)
     stub_facade = EntropyCoderFacade(ZigzagMapper(), stub_context, stub_backend)
     stub_facade.begin_encoder()
@@ -1380,7 +1483,11 @@ def test_encode_residual_rejects_invalid_types_ranges_and_mapper_tokens_fails() 
         lambda _token, _sign, _mantissa: 0,
     )
     backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    custom = EntropyCoderFacade(mapper, ContextModel(), backend)
+    custom = EntropyCoderFacade(
+        PublicResidualMapperAdapter(cast(ResidualMapper, mapper)),
+        ContextModel(),
+        backend,
+    )
     custom.begin_encoder()
     backend.events.clear()
     with pytest.raises(TypeError, match="token must be an integer"):

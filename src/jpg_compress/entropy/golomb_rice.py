@@ -78,9 +78,15 @@ class GolombRiceBackend:
             raise ValueError(
                 f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol_value}."
             )
-        self._encode_symbol_trusted(symbol_value, context_id)
+        self.encode_symbol_trusted(symbol_value, context_id)
 
-    def _encode_symbol_trusted(self, symbol: int, context: int) -> None:
+    def encode_symbol_trusted(self, symbol: int, context: int) -> None:
+        """Encode a codec-validated mapped symbol with the context's adaptive ``k``.
+
+        Raises:
+            RuntimeError: If no encoder stream is active.
+            ValueError: If ``symbol`` or ``context`` is out of range.
+        """
         writer = self._writer
         if self._mode != _MODE_ENCODING or writer is None:
             raise RuntimeError("Golomb-Rice encoder is not active; call start_encoder first.")
@@ -159,9 +165,20 @@ class GolombRiceBackend:
         if self._mode != _MODE_DECODING or reader is None:
             raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")
         context_id = self._validate_context(context)
-        return self._decode_symbol_trusted(context_id)
+        return self.decode_symbol_trusted(context_id)
 
-    def _decode_symbol_trusted(self, context: int) -> int:
+    def decode_symbol_trusted(self, context: int) -> int:
+        """Decode the next symbol for a codec-validated context ID.
+
+        Returns:
+            The decoded non-negative mapped symbol.
+
+        Raises:
+            RuntimeError: If no decoder stream is active.
+            ValueError: If ``context`` is out of range, the payload is
+                truncated/overrun, or the decoded symbol is outside the
+                alphabet.
+        """
         reader = self._reader
         if self._mode != _MODE_DECODING or reader is None:
             raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")

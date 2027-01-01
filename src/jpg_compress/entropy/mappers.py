@@ -49,7 +49,8 @@ class ZigzagMapper:
         value = _require_integer(residual, "residual")
         return _zigzag_encode(value)
 
-    def _encode_trusted(self, residual: int) -> int:
+    def encode_trusted(self, residual: int) -> int:
+        """Map a codec-validated signed residual to a zigzag integer."""
         return _zigzag_encode(residual)
 
     def decode(self, symbol: int) -> int:
@@ -57,7 +58,8 @@ class ZigzagMapper:
         value = _require_integer(symbol, "symbol")
         return _checked_zigzag_decode(value)
 
-    def _decode_trusted(self, symbol: int) -> int:
+    def decode_trusted(self, symbol: int, *_components: int) -> int:
+        """Recover a signed residual from a codec-validated zigzag symbol."""
         return _checked_zigzag_decode(symbol)
 
 
@@ -94,7 +96,8 @@ class HybridTokenMapper:
             )
         return _hybrid_token(value)
 
-    def _encode_trusted(self, residual: int) -> HybridToken:
+    def encode_trusted(self, residual: int) -> HybridToken:
+        """Map a codec-validated residual into token, sign and mantissa components."""
         if not MIN_RESIDUAL <= residual <= MAX_RESIDUAL:
             raise ValueError(
                 f"Hybrid token residual must be in [{MIN_RESIDUAL}, {MAX_RESIDUAL}]; "
@@ -112,7 +115,8 @@ class HybridTokenMapper:
         mantissa_value = _require_integer(mantissa, "mantissa")
         return _checked_hybrid_decode(token_value, sign_value, mantissa_value)
 
-    def _decode_trusted(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
+    def decode_trusted(self, token: int, sign: int = 0, mantissa: int = 0) -> int:
+        """Restore a signed residual from trusted token, sign and mantissa components."""
         return _checked_hybrid_decode(token, sign, mantissa)
 
 
