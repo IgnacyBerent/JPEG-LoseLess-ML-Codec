@@ -7,6 +7,12 @@ import numpy as np
 import pytest
 
 from jpg_compress.cli.application import compress_file, decompress_file
+from jpg_compress.contracts import (
+    CompressRequest,
+    DecompressRequest,
+    EntropyBackendIdType,
+    PredictorIdType,
+)
 from jpg_compress.utils.images import read_image, read_ppm
 from tests.factories import write_ppm
 
@@ -30,16 +36,18 @@ def test_checkpoint1_benchmark_loco_i_golomb_rice_roundtrip_is_lossless_passes(
 
     start = time.perf_counter()
     compress_file(
-        source_ppm,
-        container,
-        predictor="loco_i",
-        entropy="golomb_rice",
+        CompressRequest(
+            input=source_ppm,
+            output=container,
+            predictor=PredictorIdType.LOCO_I,
+            entropy=EntropyBackendIdType.GOLOMB_RICE,
+        )
     )
     encode_seconds = time.perf_counter() - start
 
     output_ppm = tmp_path / "decoded.ppm"
     start = time.perf_counter()
-    decompress_file(container, output_ppm)
+    decompress_file(DecompressRequest(input=container, output=output_ppm))
     decode_seconds = time.perf_counter() - start
 
     decoded = read_ppm(output_ppm)
