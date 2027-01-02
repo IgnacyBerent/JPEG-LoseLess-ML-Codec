@@ -9,7 +9,7 @@ Add tests only for the GBDT and masked CNN training/evaluation pipeline extensio
 
 ## Context
 
-These tests extend the deterministic in-sample protocol tests from T-0014-T without requiring full training or heavy computation in unit tests. Follow [testing standards](../standards/testing.md); use tiny synthetic datasets/mocks and guarded integration smoke.
+These tests extend the deterministic in-sample protocol tests from T-0014-T without requiring full training or heavy computation in unit tests. The committed GBDT/CNN deployment bundles are produced by T-0017 and verified with the other seven artifacts in T-0020-T; the full 24-image benchmark and report remain T-0020/T-0020-T. Follow [testing standards](../standards/testing.md); use tiny synthetic datasets/mocks and guarded integration smoke.
 
 ## In scope
 
@@ -34,7 +34,7 @@ These tests extend the deterministic in-sample protocol tests from T-0014-T with
 ## Out of scope
 
 - Editing production code under `src/`.
-- Linear pipeline tests already covered by T-0014-T; running full nine-artifact training/benchmark (T-0020/T-0020-T).
+- Linear pipeline tests already covered by T-0014-T; running full 24-image training/benchmark or verifying committed artifacts (T-0020/T-0020-T).
 - Testing entropy backends/container/codec/CLI/benchmark matrix directly.
 - Adding tests for later tickets.
 

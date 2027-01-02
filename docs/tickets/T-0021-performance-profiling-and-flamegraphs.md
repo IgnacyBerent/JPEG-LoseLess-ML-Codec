@@ -9,7 +9,7 @@ Measure where custom codec time goes during encode and decode on Kodak images, p
 
 ## Context
 
-T-0019/T-0020 record aggregate encode/decode times, but not per-stage cost. Initial inspection of `utils/pixels.py` suggests the vectorized batch path is fast while sequential per-pixel paths may dominate, but this must be confirmed by measurement. This ticket establishes reproducible profiling evidence without changing codec outputs, bitstreams or determinism.
+T-0019/T-0020 record aggregate encode/decode times, but not per-stage cost; deployment model artifacts are produced by T-0014/T-0017 and verified by T-0020. Initial inspection of `utils/pixels.py` suggests the vectorized batch path is fast while sequential per-pixel paths may dominate, but this must be confirmed by measurement. This ticket establishes reproducible profiling evidence without changing codec outputs, bitstreams or determinism.
 
 ## In scope
 

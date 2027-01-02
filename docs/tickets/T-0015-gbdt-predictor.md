@@ -41,7 +41,7 @@ Implement the GBDT predictor end to end using scikit-learn `HistGradientBoosting
 
 ## Out of scope
 
-- Training/evaluation orchestration, split/sampling, grid search/selection/refit (T-0014/T-0017).
+- Training/evaluation orchestration, split/sampling, grid search/selection/refit and committed deployment artifacts (T-0014/T-0017).
 - Linear/CNN predictors, other entropy coding, CLI, benchmark.
 - Tests; tests belong to [T-0015-T](T-0015-T-gbdt-predictor.md).
 

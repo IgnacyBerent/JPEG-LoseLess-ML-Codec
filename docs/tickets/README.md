@@ -50,8 +50,9 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
   benchmark requirements: T-0009-T (`loco_i` × `golomb_rice`), T-0011-T
   (`loco_i` × 3 entropies), T-0014-T (`loco_i` and `linear` × 3 entropies), and
   T-0020-T (full matrix verification/analysis). Checkpoint runs are temporary
-  (`/tmp`) and must not commit model artifacts or results; committed artifacts,
-  benchmark CSV and report remain T-0020 scope.
+  (`/tmp`) and must not commit model artifacts or results; committed model
+  artifacts are produced by T-0014 (linear) and T-0017 (GBDT/masked CNN), while
+  the final benchmark CSV and report remain T-0020 scope.
 - **Traceability:** code modules implementing a decision cite governing ADR IDs
   in module docstrings; docs/tickets links connect work to its governing ADRs;
   commit bodies cite the affected ADR IDs. Do not duplicate ADR rationale in
@@ -61,19 +62,17 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0014](T-0014-training-evaluation-pipeline.md) | Linear training and evaluation pipeline | implementation |
-| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for linear training and evaluation pipeline | tests |
 | [T-0015](T-0015-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
 | [T-0015-T](T-0015-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
 | [T-0016](T-0016-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
 | [T-0016-T](T-0016-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests |
-| [T-0017](T-0017-training-evaluation-pipeline-gbdt-cnn-extension.md) | Training and evaluation pipeline extension for GBDT and masked CNN | implementation |
+| [T-0017](T-0017-training-evaluation-pipeline-gbdt-cnn-extension.md) | Training pipeline extension and artifacts for GBDT and masked CNN | implementation |
 | [T-0017-T](T-0017-T-training-evaluation-pipeline-gbdt-cnn-extension.md) | Tests for GBDT and masked CNN training pipeline extension | tests |
 | [T-0018](T-0018-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
 | [T-0018-T](T-0018-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
 | [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
 | [T-0019-T](T-0019-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
-| [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Train nine model artifacts and run full Kodak benchmark | implementation |
+| [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Verify/refresh artifacts and run full Kodak benchmark | implementation |
 | [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |
 | [T-0021](T-0021-performance-profiling-and-flamegraphs.md) | Performance profiling, flame graphs and optimization assessment | implementation |
 | [T-0021-T](T-0021-T-performance-profiling-and-flamegraphs.md) | Tests for profiling outputs and reporting helpers | tests |

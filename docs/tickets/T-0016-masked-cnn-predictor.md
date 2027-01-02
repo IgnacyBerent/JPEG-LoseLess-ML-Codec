@@ -39,7 +39,7 @@ Implement the masked CNN predictor end to end: deterministic CPU PyTorch trainin
 
 ## Out of scope
 
-- Training/evaluation pipeline orchestration, dataset split/sampling, grid search/selection/refit (T-0014/T-0017).
+- Training/evaluation pipeline orchestration, dataset split/sampling, grid search/selection/refit and committed deployment artifacts (T-0014/T-0017).
 - Linear/GBDT predictors, other entropy coding, CLI, benchmark.
 - GPU/ROCm training requirements or parallel/wavefront decoding optimization.
 - Tests; tests belong to [T-0016-T](T-0016-T-masked-cnn-predictor.md).

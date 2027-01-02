@@ -180,7 +180,13 @@ def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, .
             model=spec.model,
             models_root=spec.models_root,
         )
-        prepared.append(PreparedOwnCodec(name=name, selection=selection, codec=codec))
+        prepared.append(
+            PreparedOwnCodec(
+                name=name,
+                selection=session.selection_with_model_reference(selection),
+                codec=codec,
+            )
+        )
     return tuple(prepared)
 
 
