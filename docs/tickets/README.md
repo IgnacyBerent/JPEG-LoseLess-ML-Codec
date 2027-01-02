@@ -20,8 +20,8 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 - **Paired test tickets:** every implementation ticket has a paired `-T` test
   ticket except the standalone test-infrastructure ticket, whose scope is
   tests/configuration/CI, not production code.
-  [T-0020](T-0020-train-artifacts-and-full-benchmark.md) has verification ticket
-  [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md). Implementation
+  [T-0022](T-0022-train-artifacts-and-full-benchmark.md) has verification ticket
+  [T-0022-T](T-0022-T-train-artifacts-and-full-benchmark.md). Implementation
   tickets write production code/config only and add no new tests; tests are
   written only by the follow-up `-T` ticket (the exception is the standalone
   test-infrastructure scope).
@@ -49,10 +49,10 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 - **Checkpoint benchmarks:** early verification tickets carry explicit checkpoint
   benchmark requirements: T-0009-T (`loco_i` × `golomb_rice`), T-0011-T
   (`loco_i` × 3 entropies), T-0014-T (`loco_i` and `linear` × 3 entropies), and
-  T-0020-T (full matrix verification/analysis). Checkpoint runs are temporary
+  T-0022-T (full matrix verification/analysis). Checkpoint runs are temporary
   (`/tmp`) and must not commit model artifacts or results; committed model
   artifacts are produced by T-0014 (linear) and T-0017 (GBDT/masked CNN), while
-  the final benchmark CSV and report remain T-0020 scope.
+  the final benchmark CSV and report remain T-0022 scope.
 - **Traceability:** code modules implementing a decision cite governing ADR IDs
   in module docstrings; docs/tickets links connect work to its governing ADRs;
   commit bodies cite the affected ADR IDs. Do not duplicate ADR rationale in
@@ -62,9 +62,7 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
-| [T-0019-T](T-0019-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
-| [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Verify/refresh artifacts and run full Kodak benchmark | implementation |
-| [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |
 | [T-0021](T-0021-performance-profiling-and-flamegraphs.md) | Performance profiling, flame graphs and optimization assessment | implementation |
 | [T-0021-T](T-0021-T-performance-profiling-and-flamegraphs.md) | Tests for profiling outputs and reporting helpers | tests |
+| [T-0022](T-0022-train-artifacts-and-full-benchmark.md) | Verify/refresh artifacts and run full Kodak benchmark | implementation |
+| [T-0022-T](T-0022-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |

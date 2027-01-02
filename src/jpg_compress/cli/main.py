@@ -1,10 +1,11 @@
 """CLI parser, request validation and command dispatch for the codec.
 
 Wires CLI options through the composition root (C-ADR-0001), reports version 2
-container/model-reference failures clearly (C-ADR-0003) and documents the
-optional models dependency group required by masked-CNN artifacts
-(C-ADR-0006). Runtime failures are reported as concise stderr messages with exit
-code 1; argparse usage errors keep exit code 2.
+container/model-reference failures clearly (C-ADR-0003), forwards benchmark
+`--models-root`/matrix options (C-ADR-0005) and documents the optional models
+dependency group required by masked-CNN artifacts (C-ADR-0006). Runtime
+failures are reported as concise stderr messages with exit code 1; argparse
+usage errors keep exit code 2.
 """
 
 import argparse
@@ -58,10 +59,16 @@ def main(argv: list[str] | None = None) -> int:
                 folder=args.folder,
                 out=args.out,
                 limit=args.limit,
+                models_root=args.models_root,
+                workers=args.workers,
             )
         except ValidationError as exc:
             parser.error(f"Invalid benchmark request: {format_validation_error(exc)}")
-        run_benchmark(benchmark_request)
+        try:
+            run_benchmark(benchmark_request)
+        except (ValueError, RuntimeError, OSError) as exc:
+            _report_error(str(exc))
+            return 1
         return 0
 
     try:
@@ -177,6 +184,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Maximum number of PNG files to benchmark (default: all).",
+    )
+    benchmark.add_argument(
+        "--models-root",
+        type=Path,
+        default=Path("models"),
+        help=(
+            "Root directory for model bundles resolved as <models-root>/<method>/v1 "
+            "(default: models). masked_cnn requires `uv sync --group models`."
+        ),
+    )
+    benchmark.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help=(
+            "Number of spawn-based worker processes for independent (image, codec) "
+            "benchmark tasks (default: 1, serial)."
+        ),
     )
 
     return parser

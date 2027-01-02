@@ -1,8 +1,9 @@
 """Leaf wire-contract enums and strict Pydantic edge schemas.
 
-Implements the untrusted-edge validation boundary of C-ADR-0007 and stable
+Implements the untrusted-edge validation boundary of C-ADR-0007, stable
 component-ID wire contracts of C-ADR-0003, E-ADR-0003, E-ADR-0004 and
-E-ADR-0005. This module imports no other ``jpg_compress`` modules; strict frozen
+E-ADR-0005, and the validated benchmark request boundary of C-ADR-0005. This
+module imports no other ``jpg_compress`` modules; strict frozen
 Pydantic models validate external JSON, coder metadata and CLI requests only at
 schema edges, never in per-pixel or bitstream hot paths.
 """
@@ -278,11 +279,13 @@ class DecompressRequest(StrictContractModel):
 
 
 class BenchmarkRequest(StrictContractModel):
-    """Validated CLI/benchmark request with positive optional limit."""
+    """Validated CLI/benchmark request with positive optional limit and workers."""
 
     folder: Path
     out: Path
     limit: int | None = Field(default=None, gt=0)
+    models_root: Path = Path("models")
+    workers: int = Field(default=1, gt=0)
 
 
 def format_validation_error(error: ValidationError) -> str:
