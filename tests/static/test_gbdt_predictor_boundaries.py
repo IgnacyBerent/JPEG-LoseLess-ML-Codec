@@ -1,0 +1,234 @@
+"""Static boundary checks for the GBDT predictor and its training-only helper."""
+
+import ast
+from pathlib import Path
+from typing import Final
+
+import pytest
+
+from tests.static._ast_helpers import SRC, imported_layer, imported_modules, parse_module
+
+GBDT_MODULE: Final = SRC / "predictors" / "gbdt.py"
+TRAINING_GBDT_MODULE: Final = SRC / "training" / "gbdt.py"
+COMPOSITION_MODULE: Final = SRC / "cli" / "composition.py"
+GOVERNING_GBDT_ADRS: Final = (
+    "C-ADR-0004",
+    "C-ADR-0005",
+    "C-ADR-0006",
+    "P-ADR-0001",
+    "P-ADR-0003",
+    "P-ADR-0005",
+    "P-ADR-0006",
+)
+FORBIDDEN_INFERENCE_IMPORT_PREFIXES: Final = (
+    "sklearn",
+    "joblib",
+    "jpg_compress.training",
+    "io",
+    "os",
+    "pathlib",
+    "pickle",
+    "shutil",
+    "socket",
+    "subprocess",
+    "tempfile",
+    "torch",
+    "urllib",
+    "http",
+    "requests",
+)
+FORBIDDEN_INFERENCE_LAYERS: Final = frozenset({"entropy", "codecs", "cli", "benchmark", "training"})
+FORBIDDEN_TRAINING_LAYERS: Final = frozenset({"cli", "codecs", "benchmark"})
+IO_FORBIDDEN_CALL_ATTRS: Final = frozenset(
+    {
+        "dump",
+        "exists",
+        "glob",
+        "is_dir",
+        "is_file",
+        "iterdir",
+        "load",
+        "mkdir",
+        "open",
+        "popen",
+        "read_bytes",
+        "read_text",
+        "resolve",
+        "rglob",
+        "stat",
+        "system",
+        "unlink",
+        "write_bytes",
+        "write_text",
+    }
+)
+FLOAT_NAMES: Final = frozenset(
+    {
+        "float",
+        "complex",
+        "float16",
+        "float32",
+        "float64",
+        "float128",
+        "longdouble",
+        "complex64",
+        "complex128",
+        "true_divide",
+        "mean",
+        "average",
+        "std",
+        "var",
+    }
+)
+
+
+def _coefficient_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _float_violations(path: Path) -> list[str]:
+    tree = parse_module(path)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, float):
+            violations.append(f"{path.name}:{node.lineno}: float literal")
+        elif isinstance(node, ast.Name) and node.id in FLOAT_NAMES:
+            violations.append(f"{path.name}:{node.lineno}: float name {node.id}")
+        elif isinstance(node, ast.Attribute) and (
+            node.attr in FLOAT_NAMES or node.attr.startswith(("float", "complex"))
+        ):
+            violations.append(f"{path.name}:{node.lineno}: float attribute {node.attr}")
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            violations.append(f"{path.name}:{node.lineno}: true division")
+    return violations
+
+
+class _GbdtPredictorConstructionVisitor(ast.NodeVisitor):
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._function_stack: list[str] = []
+        self.constructions: list[tuple[str, str]] = []
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._function_stack.append(node.name)
+        self.generic_visit(node)
+        self._function_stack.pop()
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._function_stack.append(node.name)
+        self.generic_visit(node)
+        self._function_stack.pop()
+
+    def visit_Call(self, node: ast.Call) -> None:
+        if _coefficient_name(node.func) == "GBDTPredictor":
+            enclosing = self._function_stack[-1] if self._function_stack else "<module>"
+            self.constructions.append((self._path.relative_to(SRC).as_posix(), enclosing))
+        self.generic_visit(node)
+
+
+def _module_matches_prefix(module: str, prefixes: tuple[str, ...]) -> bool:
+    return any(module == prefix or module.startswith(f"{prefix}.") for prefix in prefixes)
+
+
+@pytest.mark.static
+def test_gbdt_predictor_imports_are_integer_only_without_ml_or_io_dependencies_passes() -> None:
+    assert GBDT_MODULE.is_file()
+    tree = parse_module(GBDT_MODULE)
+    modules = imported_modules(tree)
+    import_violations = sorted(
+        module
+        for module in modules
+        if _module_matches_prefix(module, FORBIDDEN_INFERENCE_IMPORT_PREFIXES)
+        or imported_layer(module) in FORBIDDEN_INFERENCE_LAYERS
+    )
+    predict_calls = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "predict"
+    ]
+    io_calls = [
+        f"{node.lineno}:{_coefficient_name(node.func)}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Name) and node.func.id == "open")
+            or (isinstance(node.func, ast.Attribute) and node.func.attr in IO_FORBIDDEN_CALL_ATTRS)
+        )
+    ]
+
+    assert import_violations == []
+    assert _float_violations(GBDT_MODULE) == []
+    assert predict_calls == []
+    assert io_calls == []
+
+
+@pytest.mark.static
+def test_gbdt_training_helper_is_isolated_from_deployed_inference_layers_passes() -> None:
+    assert TRAINING_GBDT_MODULE.is_file()
+    violations = [
+        f"{path.relative_to(SRC).as_posix()}: imports {module}"
+        for layer in ("predictors", "entropy", "codecs", "format", "utils")
+        for path in sorted((SRC / layer).rglob("*.py"))
+        for module in sorted(imported_modules(parse_module(path)))
+        if module == "jpg_compress.training" or module.startswith("jpg_compress.training.")
+    ]
+    training_layers = {
+        imported_layer(module)
+        for module in imported_modules(parse_module(TRAINING_GBDT_MODULE))
+        if imported_layer(module) is not None
+    }
+
+    assert violations == []
+    assert not (training_layers & FORBIDDEN_TRAINING_LAYERS)
+
+
+@pytest.mark.static
+def test_gbdt_modules_cite_governing_adrs_and_respect_package_direction_passes() -> None:
+    for path in (GBDT_MODULE, TRAINING_GBDT_MODULE, COMPOSITION_MODULE):
+        assert path.is_file()
+        docstring = ast.get_docstring(parse_module(path))
+        assert docstring is not None, f"{path} is missing a module docstring"
+        for adr_id in GOVERNING_GBDT_ADRS:
+            assert adr_id in docstring, f"{path} docstring must cite {adr_id}"
+
+    inference_layers = {
+        imported_layer(module)
+        for module in imported_modules(parse_module(GBDT_MODULE))
+        if imported_layer(module) is not None
+    }
+    training_layers = {
+        imported_layer(module)
+        for module in imported_modules(parse_module(TRAINING_GBDT_MODULE))
+        if imported_layer(module) is not None
+    }
+
+    assert not (inference_layers & FORBIDDEN_INFERENCE_LAYERS)
+    assert not (training_layers & FORBIDDEN_TRAINING_LAYERS)
+
+
+@pytest.mark.static
+def test_gbdt_predictor_is_constructed_only_by_registry_factory_passes() -> None:
+    constructions: list[tuple[str, str]] = []
+    for path in sorted(SRC.rglob("*.py")):
+        visitor = _GbdtPredictorConstructionVisitor(path)
+        visitor.visit(parse_module(path))
+        constructions.extend(visitor.constructions)
+
+    assert constructions == [("predictors/gbdt.py", "create_gbdt_predictor")]
+
+    composition_modules = imported_modules(parse_module(COMPOSITION_MODULE))
+    assert "jpg_compress.predictors.gbdt" not in composition_modules
+    composition_tree = parse_module(COMPOSITION_MODULE)
+    direct_calls = [
+        node.lineno
+        for node in ast.walk(composition_tree)
+        if isinstance(node, ast.Call)
+        and _coefficient_name(node.func) in {"GBDTPredictor", "create_gbdt_predictor"}
+    ]
+    assert direct_calls == []

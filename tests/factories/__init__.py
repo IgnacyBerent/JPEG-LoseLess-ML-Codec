@@ -13,6 +13,15 @@ from tests.factories.containers import (
     build_container_bytes,
     build_container_header,
 )
+from tests.factories.features import build_training_samples
+from tests.factories.gbdt import (
+    build_gbdt_channel_model,
+    build_gbdt_channel_models,
+    build_gbdt_leaf_tree,
+    build_gbdt_split_tree,
+    build_gbdt_tree,
+    write_gbdt_bundle,
+)
 from tests.factories.helpers import DEFAULT_SEED, canonical_json_bytes, make_rng, sha256_hex
 from tests.factories.images import (
     CHANNEL_INDEX,
@@ -50,6 +59,11 @@ __all__ = [
     "build_channel_artifacts",
     "build_container_bytes",
     "build_container_header",
+    "build_gbdt_channel_model",
+    "build_gbdt_channel_models",
+    "build_gbdt_leaf_tree",
+    "build_gbdt_split_tree",
+    "build_gbdt_tree",
     "build_image",
     "build_kodak_png_dataset",
     "build_linear_channel_model",
@@ -61,11 +75,13 @@ __all__ = [
     "build_ppm",
     "build_residual_stream",
     "build_sample_image",
+    "build_training_samples",
     "canonical_json_bytes",
     "compute_bundle_hash",
     "make_rng",
     "mutate_non_causal",
     "sha256_hex",
+    "write_gbdt_bundle",
     "write_linear_bundle",
     "write_png",
     "write_ppm",

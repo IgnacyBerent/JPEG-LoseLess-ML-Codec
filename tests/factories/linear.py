@@ -14,17 +14,14 @@ from jpg_compress.format.artifacts import (
     validate_metadata,
     write_bundle_metadata,
 )
-from jpg_compress.predictors.features import (
-    extract_feature_plane,
-    extract_target_plane,
-    feature_names,
-)
+from jpg_compress.predictors.features import feature_names
 from jpg_compress.predictors.linear import (
     CONTEXT_KMEANS,
     CONTEXT_QUANTIZED_GRADIENTS,
     LinearChannelModel,
 )
 from tests.factories.bundles import build_model_metadata
+from tests.factories.features import build_training_samples
 from tests.factories.helpers import DEFAULT_SEED, make_rng
 from tests.factories.images import CHANNEL_INDEX, CHANNEL_ORDER
 
@@ -37,15 +34,7 @@ def build_linear_training_samples(
     channel: str,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return deterministic shared features and MED-residual targets for one channel."""
-    if channel not in CHANNEL_INDEX:
-        raise ValueError(f"Unknown channel: {channel!r}.")
-    channel_index = CHANNEL_INDEX[channel]
-    features = extract_feature_plane(image, channel_index).reshape(
-        -1,
-        len(feature_names(channel_index)),
-    )
-    targets = extract_target_plane(image, channel_index).reshape(-1)
-    return np.asarray(features, dtype=np.int64), np.asarray(targets, dtype=np.int64)
+    return build_training_samples(image, channel)
 
 
 def build_linear_channel_model(
