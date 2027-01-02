@@ -76,13 +76,42 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
     assert from_header.bit_depth == 8
 
 
+def test_build_codec_resolves_rans_components_and_roundtrips_passes() -> None:
+    image = build_image(height=2, width=3, seed=DEFAULT_SEED)
+    codec = build_codec("loco_i", "rans", "shared_causal")
+    encoded = codec.encode(image)
+
+    assert isinstance(codec, Codec)
+    assert codec.bit_depth == 8
+    metadata = _parse_json_object(encoded.coder_metadata)
+    assert metadata["schema_version"] == 1
+    assert metadata["context_model_id"] == "shared_causal"
+    assert metadata["context_model_config"] == {"context_count": 27}
+    assert metadata["mapper_id"] == "hybrid_token"
+    assert metadata["backend_id"] == "rans"
+    assert metadata["bias_correction"] is False
+    backend_metadata = base64.b64decode(cast(str, metadata["backend_metadata"]))
+    assert backend_metadata.startswith(b"RANS")
+    decoded = codec.decode(encoded.payload, encoded.coder_metadata, 2, 3)
+    np.testing.assert_array_equal(decoded, image)
+
+    header = build_container_header(
+        predictor=PredictorIdType.LOCO_I,
+        entropy=EntropyBackendIdType.RANS,
+        width=2,
+        height=3,
+    )
+    from_header = build_codec_from_header(header)
+    assert isinstance(from_header, Codec)
+    assert from_header.bit_depth == 8
+
+
 @pytest.mark.parametrize(
     ("predictor_id", "entropy_id", "context_model_id", "message"),
     [
         ("unknown", "golomb_rice", "shared_causal", "'unknown' is not a valid PredictorIdType"),
         ("linear", "golomb_rice", "shared_causal", "Predictor 'linear' is not wired in stage 1"),
         ("loco_i", "unknown", "shared_causal", "'unknown' is not a valid EntropyBackendIdType"),
-        ("loco_i", "rans", "shared_causal", "Entropy coder 'rans' is not wired in stage 1"),
         (
             "loco_i",
             "golomb_rice",
@@ -94,7 +123,6 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
         "unknown-predictor",
         "unwired-predictor",
         "unknown-entropy",
-        "unwired-entropy",
         "unknown-context",
     ],
 )
@@ -166,20 +194,13 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
         (
             build_container_header(
                 predictor=PredictorIdType.LOCO_I,
-                entropy=EntropyBackendIdType.RANS,
-            ),
-            "Entropy coder 'rans' is not wired in stage 1",
-        ),
-        (
-            build_container_header(
-                predictor=PredictorIdType.LOCO_I,
                 entropy=EntropyBackendIdType.GOLOMB_RICE,
                 bit_depth=16,
             ),
             "Unsupported bit depth: 16",
         ),
     ],
-    ids=["unwired-predictor", "unwired-entropy", "unsupported-bit-depth"],
+    ids=["unwired-predictor", "unsupported-bit-depth"],
 )
 def test_build_codec_from_header_rejects_unwired_components_or_bit_depth_fails(
     header: ContainerHeader, message: str
@@ -314,13 +335,16 @@ def test_encode_image_rejects_invalid_inputs_before_codec_or_file_fails(
             )
         construct_codec.assert_not_called()
         assert not output_path.exists()
-    with pytest.raises(ValueError, match="not wired in stage 1"):
+    with pytest.raises(
+        ValueError, match=re.escape("'unknown' is not a valid EntropyBackendIdType")
+    ):
         encode_image(
             image,
             output_path,
             predictor_id="loco_i",
-            entropy_id="rans",
+            entropy_id="unknown",
         )
+    construct_codec.assert_not_called()
     assert not output_path.exists()
     mocker.stop(construct_codec)
     for malformed, error, message in (
