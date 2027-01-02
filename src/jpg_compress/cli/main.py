@@ -60,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
                 out=args.out,
                 limit=args.limit,
                 models_root=args.models_root,
+                workers=args.workers,
             )
         except ValidationError as exc:
             parser.error(f"Invalid benchmark request: {format_validation_error(exc)}")
@@ -191,6 +192,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Root directory for model bundles resolved as <models-root>/<method>/v1 "
             "(default: models). masked_cnn requires `uv sync --group models`."
+        ),
+    )
+    benchmark.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help=(
+            "Number of spawn-based worker processes for independent (image, codec) "
+            "benchmark tasks (default: 1, serial)."
         ),
     )
 

@@ -2,14 +2,14 @@
 
 Implements the benchmark matrix protocol of C-ADR-0005 and the injectable
 predictor/entropy composition of C-ADR-0001. The six external baseline adapters
-keep their stable names, and the twelve custom combinations pair every predictor
-selected by P-ADR-0001 (``loco_i``, ``linear``, ``gbdt``, ``masked_cnn``) with
-every entropy backend selected by E-ADR-0001 (``golomb_rice``, ``range``,
-``rans``) under the shared causal context model. Custom codec identifiers use
-the exact stable format ``Own/<predictor>/<entropy>`` with snake_case wire IDs,
+keep their stable names, and the six custom combinations pair predictors selected
+by P-ADR-0001 with entropy backends selected by E-ADR-0001 under the shared
+causal context model: ``loco_i`` uses all three entropy backends
+(``golomb_rice``, ``range``, ``rans``), while the ML predictors (``linear``,
+``gbdt``, ``masked_cnn``) use only ``range``. Custom codec identifiers use the
+exact stable format ``Own/<predictor>/<entropy>`` with snake_case wire IDs,
 ordered by predictor then entropy backend. ML predictor rows share the same
-per-channel model bundle across entropy backends (P-ADR-0005); ``loco_i`` uses
-no model artifact.
+per-channel model bundle (P-ADR-0005); ``loco_i`` uses no model artifact.
 """
 
 from typing import Final
@@ -42,6 +42,12 @@ CUSTOM_ENTROPY_BACKENDS: Final[tuple[str, ...]] = (
     RANGE_BACKEND_ID,
     RANS_BACKEND_ID,
 )
+CUSTOM_ENTROPY_BACKENDS_BY_PREDICTOR: Final[dict[str, tuple[str, ...]]] = {
+    LOCO_I_ID: CUSTOM_ENTROPY_BACKENDS,
+    LINEAR_ID: (RANGE_BACKEND_ID,),
+    GBDT_ID: (RANGE_BACKEND_ID,),
+    MASKED_CNN_ID: (RANGE_BACKEND_ID,),
+}
 
 BENCHMARK_CODECS: dict[str, CodecFn] = {
     "Raw (PPM)": encode_raw,
@@ -59,12 +65,13 @@ OWN_CODECS: dict[str, OwnCodecSpec] = {
         context_model_id=ContextModelIdType.SHARED_CAUSAL,
     )
     for predictor in CUSTOM_PREDICTORS
-    for entropy in CUSTOM_ENTROPY_BACKENDS
+    for entropy in CUSTOM_ENTROPY_BACKENDS_BY_PREDICTOR[predictor]
 }
 
 __all__ = [
     "BENCHMARK_CODECS",
     "CUSTOM_ENTROPY_BACKENDS",
+    "CUSTOM_ENTROPY_BACKENDS_BY_PREDICTOR",
     "CUSTOM_PREDICTORS",
     "OWN_CODECS",
     "CodecFn",

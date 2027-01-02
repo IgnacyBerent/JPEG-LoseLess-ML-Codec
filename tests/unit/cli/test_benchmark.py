@@ -55,15 +55,9 @@ CUSTOM_CODECS = [
     "Own/loco_i/golomb_rice",
     "Own/loco_i/range",
     "Own/loco_i/rans",
-    "Own/linear/golomb_rice",
     "Own/linear/range",
-    "Own/linear/rans",
-    "Own/gbdt/golomb_rice",
     "Own/gbdt/range",
-    "Own/gbdt/rans",
-    "Own/masked_cnn/golomb_rice",
     "Own/masked_cnn/range",
-    "Own/masked_cnn/rans",
 ]
 REQUIRED_COLUMNS = [
     "file",
@@ -288,7 +282,7 @@ def test_benchmark_matrix_exposes_external_and_custom_combinations_passes() -> N
     assert CUSTOM_PREDICTORS == ("loco_i", "linear", "gbdt", "masked_cnn")
     assert CUSTOM_ENTROPY_BACKENDS == ("golomb_rice", "range", "rans")
     assert list(OWN_CODECS) == CUSTOM_CODECS
-    assert len(OWN_CODECS) == 12
+    assert len(OWN_CODECS) == 6
     assert list(CODECS) == [*EXTERNAL_CODECS, *CUSTOM_CODECS]
 
     for name in CUSTOM_CODECS:
@@ -834,16 +828,16 @@ def _assert_csv_matrix_schema_and_rows(
 ) -> None:
     assert out.is_file()
     assert list(df.columns) == REQUIRED_COLUMNS
-    assert len(df) == 2 * 18
-    assert list(df["file"]) == ["01.png"] * 18 + ["02.png"] * 18
+    assert len(df) == 2 * 12
+    assert list(df["file"]) == ["01.png"] * 12 + ["02.png"] * 12
     assert list(df["codec"]) == expected_codecs * 2
-    assert list(df["family"]) == (["external"] * 6 + ["custom"] * 12) * 2
+    assert list(df["family"]) == (["external"] * 6 + ["custom"] * 6) * 2
 
     with out.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         assert reader.fieldnames == REQUIRED_COLUMNS
         csv_rows = list(reader)
-    assert len(csv_rows) == 36
+    assert len(csv_rows) == 24
     for row in csv_rows:
         if row["family"] == "external":
             assert row["predictor"] == ""
@@ -883,7 +877,7 @@ def _assert_frame_timing_and_model_bytes(
     assert df.loc[df["family"] == "custom", "decode_time_s"].ge(0.0).all()
     for predictor in ("linear", "gbdt", "masked_cnn"):
         rows = df[df["predictor"] == predictor]
-        assert len(rows) == 2 * 3
+        assert len(rows) == 2 * 1
         assert set(rows["model_artifact_bytes"]) == {
             MODEL_ARTIFACT_BYTES[PredictorIdType(predictor)]
         }

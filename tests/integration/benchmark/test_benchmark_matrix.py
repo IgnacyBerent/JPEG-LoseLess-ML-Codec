@@ -50,7 +50,7 @@ def _assert_csv_rows_match_contract(
         reader = csv.DictReader(handle)
         assert reader.fieldnames == REQUIRED_COLUMNS
         csv_rows = list(reader)
-    assert len(csv_rows) == 36
+    assert len(csv_rows) == 24
     for row in csv_rows:
         size_bytes = int(row["size_bytes"])
         width = int(row["width"])
@@ -86,12 +86,12 @@ def _assert_frame_matrix_contract(
 ) -> None:
     data = df
     assert list(data.columns) == REQUIRED_COLUMNS
-    assert len(data) == 2 * 18
+    assert len(data) == 2 * 12
     external_codecs = list(BENCHMARK_CODECS)
     custom_codecs = list(OWN_CODECS)
     assert len(external_codecs) == 6
-    assert len(custom_codecs) == 12
-    assert list(data["file"]) == ["01.png"] * 18 + ["02.png"] * 18
+    assert len(custom_codecs) == 6
+    assert list(data["file"]) == ["01.png"] * 12 + ["02.png"] * 12
     assert list(data["codec"]) == [*external_codecs, *custom_codecs] * 2
     external_rows = data[data["family"] == "external"]
     assert external_rows.loc[external_rows["codec"] == "Raw (PPM)", "encode_time_s"].eq(0.0).all()
@@ -100,9 +100,15 @@ def _assert_frame_matrix_contract(
     custom_rows = data[data["family"] == "custom"]
     assert custom_rows["encode_time_s"].gt(0.0).all()
     assert custom_rows["decode_time_s"].gt(0.0).all()
+    combinations_per_image = {
+        PredictorIdType.LOCO_I: 3,
+        PredictorIdType.LINEAR: 1,
+        PredictorIdType.GBDT: 1,
+        PredictorIdType.MASKED_CNN: 1,
+    }
     for predictor, expected_bytes in expected_model_bytes.items():
         predictor_rows = data[data["predictor"] == predictor.value]
-        assert len(predictor_rows) == 2 * 3
+        assert len(predictor_rows) == 2 * combinations_per_image[predictor]
         assert set(predictor_rows["model_artifact_bytes"]) == {expected_bytes}
 
 

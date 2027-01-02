@@ -1,11 +1,11 @@
-# T-0020 — Verify/refresh artifacts and run full Kodak benchmark
+# T-0022 — Verify/refresh artifacts and run full Kodak benchmark
 
 - **Type:** implementation
 - **Governing ADRs:** [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0004](../adr/core/C0004-determinism-and-quantized-inference.md), [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md), [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md), [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md), [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md), [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md), [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md)
 
 ## Goal
 
-Verify the nine deployment model artifacts produced by T-0014 and T-0017, deterministically refresh any artifact that fails validation or is stale relative to the current pipeline, run the complete benchmark matrix on all 24 Kodak images, and update `results/README.md` with the full results and explicit in-sample verification status. Follow-up verification tests are written in [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md); this ticket produces artifact refreshes/results/report only and does not write tests.
+Verify the nine deployment model artifacts produced by T-0014 and T-0017, deterministically refresh any artifact that fails validation or is stale relative to the current pipeline, run the complete benchmark matrix on all 24 Kodak images, and update `results/README.md` with the full results and explicit in-sample verification status. Follow-up verification tests are written in [T-0022-T](T-0022-T-train-artifacts-and-full-benchmark.md); this ticket produces artifact refreshes/results/report only and does not write tests.
 
 ## Context
 
@@ -36,7 +36,7 @@ The assignment requires three ML predictor methods trained on the provided 24 Ko
 
 ## Out of scope
 
-- Writing/editing tests (verification tests belong to [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md)).
+- Writing/editing tests (verification tests belong to [T-0022-T](T-0022-T-train-artifacts-and-full-benchmark.md)).
 - Changing ADRs, standards, grids, protocol, seeds or benchmark matrix definitions.
 - Deployment/upload/commit of large artifacts beyond repository policy; pushing branches (unless user explicitly requests).
 - Tuning beyond the fixed exhaustive grids.
@@ -50,7 +50,7 @@ The assignment requires three ML predictor methods trained on the provided 24 Ko
 
 ## Handoff
 
-- Implementation/operational ticket: do not add or edit tests (verification tests are written in [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md)); do not modify standards, ADRs, grids or protocol definitions.
+- Implementation/operational ticket: do not add or edit tests (verification tests are written in [T-0022-T](T-0022-T-train-artifacts-and-full-benchmark.md)); do not modify standards, ADRs, grids or protocol definitions.
 - Read governing ADRs and [coding standards](../standards/code.md) / [docstring standards](../standards/docstrings.md); ensure any produced metadata/report cites ADR IDs via relative links where prose is authored.
 - Verify existing artifacts first; run training refresh only for artifacts that fail validation or are stale relative to the final shared pipeline, and run benchmark commands with the optional `models` group for masked CNN. Capture commands, environment/library versions and timing evidence.
 - Report changed/generated files, whether any artifact was refreshed and its checksum/size, exact commands run, row counts, failures/skips with evidence using [ticket workflow](../../.agent/skills/ticket-workflow/SKILL.md). Stop and ask if a tool/model failure prevents completing the full matrix or results differ from protocol.

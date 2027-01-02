@@ -2,11 +2,19 @@
 
 Runs the full matrix protocol of C-ADR-0005 with one per-run composition session
 and prepared codecs reused sequentially per C-ADR-0008: the six external
-baseline adapters plus the twelve custom combinations of predictors from
-P-ADR-0001 and entropy backends from E-ADR-0001 composed through the
-dependency-injected codec root of C-ADR-0001 and the per-channel model bundles
-of P-ADR-0005 / C-ADR-0006. Custom codec identifiers have the exact format
-``Own/<predictor>/<entropy>`` with stable snake_case wire IDs.
+baseline adapters plus six custom combinations (twelve rows per image). The
+custom combinations pair ``loco_i`` with all three entropy backends from
+E-ADR-0001 (``golomb_rice``, ``range``, ``rans``) and each ML predictor from
+P-ADR-0001 (``linear``, ``gbdt``, ``masked_cnn``) with only the ``range``
+backend, composed through the dependency-injected codec root of C-ADR-0001 and
+the per-channel model bundles of P-ADR-0005 / C-ADR-0006. Custom codec
+identifiers have the exact format ``Own/<predictor>/<entropy>`` with stable
+snake_case wire IDs. An opt-in
+``workers`` request field (``--workers`` on the CLI) executes independent
+``(image, codec)`` tasks with ``ProcessPoolExecutor`` using the ``spawn``
+multiprocessing context while preserving the serial matrix order, CSV schema
+and metric semantics; the default ``workers=1`` keeps the serial in-process
+path.
 
 Compressed ``size_bytes`` is always the full produced file size, including
 container magic/header/component IDs/model reference/coder metadata/tables/
@@ -27,9 +35,11 @@ and PNG copies); external baselines have no decode adapter, so their
 ``decode_time_s`` is blank/NA.
 """
 
+import multiprocessing
 import sys
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -77,6 +87,15 @@ class PreparedOwnCodec:
 
 
 @dataclass(frozen=True, slots=True)
+class BenchmarkTask:
+    """One independent ``(image, codec)`` benchmark task for parallel execution."""
+
+    png_path: Path
+    codec_name: str
+    models_root: Path
+
+
+@dataclass(frozen=True, slots=True)
 class BenchmarkRowContext:
     """Identity and dimensions shared by one benchmark row."""
 
@@ -115,26 +134,32 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
             sys.exit(1)
         png_files = png_files[: request.limit]
 
-    session = CompositionSession()
-    prepared_own_codecs = prepare_own_codecs(session, models_root=request.models_root)
+    if request.workers == 1:
+        session = CompositionSession()
+        prepared_own_codecs = prepare_own_codecs(session, models_root=request.models_root)
 
-    all_rows: list[dict[str, object]] = []
-    for i, png_path in enumerate(png_files, 1):
-        print(
-            f"[{i}/{len(png_files)}] Przetwarzanie: {png_path.name}...",
-            end="\r",
-            flush=True,
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            all_rows.extend(
-                benchmark_image(
-                    png_path,
-                    Path(tmp),
-                    prepared_own_codecs=prepared_own_codecs,
-                )
+        all_rows: list[dict[str, object]] = []
+        for i, png_path in enumerate(png_files, 1):
+            print(
+                f"[{i}/{len(png_files)}] Przetwarzanie: {png_path.name}...",
+                end="\r",
+                flush=True,
             )
-
-    print(" " * 60, end="\r")
+            with tempfile.TemporaryDirectory() as tmp:
+                all_rows.extend(
+                    benchmark_image(
+                        png_path,
+                        Path(tmp),
+                        prepared_own_codecs=prepared_own_codecs,
+                    )
+                )
+        print(" " * 60, end="\r")
+    else:
+        all_rows = _run_parallel_benchmark(
+            png_files,
+            models_root=request.models_root,
+            workers=request.workers,
+        )
 
     df = pd.DataFrame(all_rows)
     request.out.parent.mkdir(parents=True, exist_ok=True)
@@ -177,20 +202,15 @@ def benchmark_image(
 
     rows: list[dict[str, object]] = []
     for codec_name, encode_fn in BENCHMARK_CODECS.items():
-        out_path, encode_time_s = encode_fn(png_path, ppm_path, tmp_dir)
         rows.append(
-            _benchmark_row(
-                BenchmarkRowContext(
-                    file_name=png_path.name,
-                    width=width,
-                    height=height,
-                    codec_name=codec_name,
-                    family=EXTERNAL_FAMILY,
-                ),
-                size_bytes=out_path.stat().st_size,
-                encode_time_s=encode_time_s,
-                decode_time_s=None,
-                model_artifact_bytes=0,
+            _benchmark_external_row(
+                png_path=png_path,
+                ppm_path=ppm_path,
+                tmp_dir=tmp_dir,
+                codec_name=codec_name,
+                encode_fn=encode_fn,
+                width=width,
+                height=height,
             )
         )
 
@@ -208,6 +228,82 @@ def benchmark_image(
     return rows
 
 
+def _run_parallel_benchmark(
+    png_files: list[Path],
+    *,
+    models_root: Path,
+    workers: int,
+) -> list[dict[str, object]]:
+    matrix_codecs = (*BENCHMARK_CODECS, *OWN_CODECS)
+    tasks = [
+        BenchmarkTask(png_path=png_path, codec_name=codec_name, models_root=models_root)
+        for png_path in png_files
+        for codec_name in matrix_codecs
+    ]
+    # Spawn avoids inheriting ROCm/torch runtime state across forked workers.
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as executor:
+        return list(executor.map(_run_benchmark_task, tasks, chunksize=1))
+
+
+def _run_benchmark_task(task: BenchmarkTask) -> dict[str, object]:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_dir = Path(tmp)
+        ppm_path = tmp_dir / "input.ppm"
+        png_to_ppm(task.png_path, ppm_path)
+        if task.codec_name in BENCHMARK_CODECS:
+            width, height = get_png_dimensions(task.png_path)
+            return _benchmark_external_row(
+                png_path=task.png_path,
+                ppm_path=ppm_path,
+                tmp_dir=tmp_dir,
+                codec_name=task.codec_name,
+                encode_fn=BENCHMARK_CODECS[task.codec_name],
+                width=width,
+                height=height,
+            )
+        if task.codec_name not in OWN_CODECS:
+            raise ValueError(f"Unknown benchmark codec {task.codec_name!r}.")
+        prepared = _prepare_own_codec(
+            CompositionSession(),
+            task.codec_name,
+            OWN_CODECS[task.codec_name],
+            models_root=task.models_root,
+        )
+        return _benchmark_custom_row(
+            task.png_path,
+            canonical_image=read_ppm(ppm_path),
+            tmp_dir=tmp_dir,
+            prepared=prepared,
+        )
+
+
+def _benchmark_external_row(
+    *,
+    png_path: Path,
+    ppm_path: Path,
+    tmp_dir: Path,
+    codec_name: str,
+    encode_fn: CodecFn,
+    width: int,
+    height: int,
+) -> dict[str, object]:
+    out_path, encode_time_s = encode_fn(png_path, ppm_path, tmp_dir)
+    return _benchmark_row(
+        BenchmarkRowContext(
+            file_name=png_path.name,
+            width=width,
+            height=height,
+            codec_name=codec_name,
+            family=EXTERNAL_FAMILY,
+        ),
+        size_bytes=out_path.stat().st_size,
+        encode_time_s=encode_time_s,
+        decode_time_s=None,
+        model_artifact_bytes=0,
+    )
+
+
 def prepare_own_codecs(
     session: CompositionSession,
     *,
@@ -220,32 +316,40 @@ def prepare_own_codecs(
         models_root: Optional benchmark model root overriding undefined
             per-spec roots; an explicit per-spec root takes precedence.
     """
-    prepared: list[PreparedOwnCodec] = []
-    for name, spec in OWN_CODECS.items():
-        effective_models_root = spec.models_root if spec.models_root is not None else models_root
-        selection = SelectionKey.from_components(
-            spec.predictor_id,
-            spec.entropy_id,
-            spec.context_model_id,
-            model=spec.model,
-            models_root=effective_models_root,
-        )
-        codec = session.prepare(
-            spec.predictor_id,
-            spec.entropy_id,
-            spec.context_model_id,
-            model=spec.model,
-            models_root=effective_models_root,
-        )
-        prepared.append(
-            PreparedOwnCodec(
-                name=name,
-                selection=session.selection_with_model_reference(selection),
-                codec=codec,
-                model_artifact_bytes=session.model_artifact_bytes(selection),
-            )
-        )
-    return tuple(prepared)
+    return tuple(
+        _prepare_own_codec(session, name, spec, models_root=models_root)
+        for name, spec in OWN_CODECS.items()
+    )
+
+
+def _prepare_own_codec(
+    session: CompositionSession,
+    name: str,
+    spec: OwnCodecSpec,
+    *,
+    models_root: Path | None = None,
+) -> PreparedOwnCodec:
+    effective_models_root = spec.models_root if spec.models_root is not None else models_root
+    selection = SelectionKey.from_components(
+        spec.predictor_id,
+        spec.entropy_id,
+        spec.context_model_id,
+        model=spec.model,
+        models_root=effective_models_root,
+    )
+    codec = session.prepare(
+        spec.predictor_id,
+        spec.entropy_id,
+        spec.context_model_id,
+        model=spec.model,
+        models_root=effective_models_root,
+    )
+    return PreparedOwnCodec(
+        name=name,
+        selection=session.selection_with_model_reference(selection),
+        codec=codec,
+        model_artifact_bytes=session.model_artifact_bytes(selection),
+    )
 
 
 def _benchmark_custom_row(

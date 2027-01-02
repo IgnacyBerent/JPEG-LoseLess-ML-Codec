@@ -279,12 +279,13 @@ class DecompressRequest(StrictContractModel):
 
 
 class BenchmarkRequest(StrictContractModel):
-    """Validated CLI/benchmark request with positive optional limit."""
+    """Validated CLI/benchmark request with positive optional limit and workers."""
 
     folder: Path
     out: Path
     limit: int | None = Field(default=None, gt=0)
     models_root: Path = Path("models")
+    workers: int = Field(default=1, gt=0)
 
 
 def format_validation_error(error: ValidationError) -> str:
