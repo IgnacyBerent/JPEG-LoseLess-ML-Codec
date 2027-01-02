@@ -110,6 +110,10 @@ STABLE_FINAL_IDS = {
         "GOLOMB_RICE_BACKEND_ID": "golomb_rice",
         "GOLOMB_RICE_MAPPER_ID": "zigzag",
     },
+    SRC / "entropy" / "range_coder.py": {
+        "RANGE_BACKEND_ID": "range",
+        "RANGE_MAPPER_ID": "hybrid_token",
+    },
     SRC / "entropy" / "context.py": {"CONTEXT_MODEL_ID": "shared_causal"},
     SRC / "predictors" / "registry.py": {
         "LOCO_I_ID": "loco_i",
@@ -155,6 +159,13 @@ ADR_GROUPS: dict[str, dict[Path, tuple[str, ...]]] = {
             "E-ADR-0004",
         ),
         SRC / "entropy" / "golomb_rice.py": ("E-ADR-0001", "E-ADR-0004", "E-ADR-0005"),
+        SRC / "entropy" / "range_coder.py": (
+            "C-ADR-0004",
+            "C-ADR-0007",
+            "E-ADR-0001",
+            "E-ADR-0003",
+            "E-ADR-0004",
+        ),
         SRC / "entropy" / "facade.py": (
             "C-ADR-0001",
             "C-ADR-0003",
@@ -306,6 +317,29 @@ def test_package_direction_graph_respects_layer_contracts_passes(layer: str) -> 
             imported = imported_layer(module)
             if imported is not None and imported in forbidden_roots:
                 violations.append(f"{relative}: imports {module}")
+
+    assert violations == []
+
+
+@pytest.mark.static
+def test_range_backend_imports_only_pure_symbol_coding_dependencies_passes() -> None:
+    path = SRC / "entropy" / "range_coder.py"
+    assert path.is_file()
+    forbidden_prefixes = (
+        "numpy",
+        "jpg_compress.predictors",
+        "jpg_compress.codecs",
+        "jpg_compress.cli",
+        "jpg_compress.benchmark",
+        "jpg_compress.utils.pixels",
+        "jpg_compress.entropy.context",
+        "jpg_compress.entropy.mappers",
+    )
+    violations = sorted(
+        module
+        for module in imported_modules(parse_module(path))
+        if any(module == prefix or module.startswith(f"{prefix}.") for prefix in forbidden_prefixes)
+    )
 
     assert violations == []
 
