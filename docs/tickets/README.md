@@ -62,8 +62,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
-| [T-0019-T](T-0019-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
 | [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Verify/refresh artifacts and run full Kodak benchmark | implementation |
 | [T-0020-T](T-0020-T-train-artifacts-and-full-benchmark.md) | Verification tests for trained artifacts and full benchmark | tests |
 | [T-0021](T-0021-performance-profiling-and-flamegraphs.md) | Performance profiling, flame graphs and optimization assessment | implementation |
