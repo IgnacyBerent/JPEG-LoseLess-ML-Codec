@@ -80,36 +80,55 @@ def _fake_benchmark_row(file_name: str) -> dict[str, object]:
 
 def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> None:
     assert list(BENCHMARK_CODECS) == EXTERNAL_CODECS
-    assert list(OWN_CODECS) == ["Own/loco_i/golomb_rice"]
-    assert list(CODECS) == [*EXTERNAL_CODECS, "Own/loco_i/golomb_rice"]
-    spec = OWN_CODECS["Own/loco_i/golomb_rice"]
-    assert isinstance(spec, OwnCodecSpec)
-    assert spec.predictor_id is PredictorIdType.LOCO_I
-    assert spec.entropy_id is EntropyBackendIdType.GOLOMB_RICE
-    assert spec.context_model_id is ContextModelIdType.SHARED_CAUSAL
-    assert (spec.model, spec.models_root) == (None, None)
-    assert CODECS["Own/loco_i/golomb_rice"] is spec
+    assert list(OWN_CODECS) == [
+        "Own/loco_i/golomb_rice",
+        "Own/loco_i/range",
+        "Own/loco_i/rans",
+    ]
+    assert list(CODECS) == [
+        *EXTERNAL_CODECS,
+        "Own/loco_i/golomb_rice",
+        "Own/loco_i/range",
+        "Own/loco_i/rans",
+    ]
+    expected_entropies = {
+        "Own/loco_i/golomb_rice": EntropyBackendIdType.GOLOMB_RICE,
+        "Own/loco_i/range": EntropyBackendIdType.RANGE,
+        "Own/loco_i/rans": EntropyBackendIdType.RANS,
+    }
+    for name, entropy_id in expected_entropies.items():
+        spec = OWN_CODECS[name]
+        assert isinstance(spec, OwnCodecSpec)
+        assert spec.predictor_id is PredictorIdType.LOCO_I
+        assert spec.entropy_id is entropy_id
+        assert spec.context_model_id is ContextModelIdType.SHARED_CAUSAL
+        assert (spec.model, spec.models_root) == (None, None)
+        assert CODECS[name] is spec
 
     session = CompositionSession()
     prepared = prepare_own_codecs(session)
-    selection = SelectionKey.from_components(
-        spec.predictor_id,
-        spec.entropy_id,
-        spec.context_model_id,
-        model=spec.model,
-        models_root=spec.models_root,
-    )
-    assert len(prepared) == 1
-    assert prepared[0].name == "Own/loco_i/golomb_rice"
-    assert prepared[0].selection == selection
-    assert session.prepared_selections == (selection,)
-    assert prepared[0].codec is session.prepare(
-        spec.predictor_id,
-        spec.entropy_id,
-        spec.context_model_id,
-        model=spec.model,
-        models_root=spec.models_root,
-    )
+    selections: list[SelectionKey] = []
+    for name, spec in OWN_CODECS.items():
+        selection = SelectionKey.from_components(
+            spec.predictor_id,
+            spec.entropy_id,
+            spec.context_model_id,
+            model=spec.model,
+            models_root=spec.models_root,
+        )
+        selections.append(selection)
+        prepared_entry = prepared[len(selections) - 1]
+        assert prepared_entry.name == name
+        assert prepared_entry.selection == selection
+        assert prepared_entry.codec is session.prepare(
+            spec.predictor_id,
+            spec.entropy_id,
+            spec.context_model_id,
+            model=spec.model,
+            models_root=spec.models_root,
+        )
+    assert len(prepared) == len(OWN_CODECS)
+    assert session.prepared_selections == tuple(selections)
 
 
 def test_own_codec_spec_is_trusted_frozen_dataclass_and_boundary_normalizes_wire_ids_passes(
@@ -246,16 +265,16 @@ def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_pas
     rows = benchmark_module.benchmark_image(png_path, tmp_path, prepared_own_codecs=prepared)
 
     if mode == "own":
-        assert len(rows) == 1
-        row = rows[0]
+        assert len(rows) == len(prepared) == 3
         output_path = tmp_path / "out.mjc"
-        assert row["codec"] == prepared[0].name
-        assert (row["width"], row["height"]) == (3, 2)
-        assert row["size_bytes"] == output_path.stat().st_size
-        assert cast(float, row["time_s"]) >= 0.0
+        for row, prepared_entry in zip(rows, prepared, strict=True):
+            assert row["codec"] == prepared_entry.name
+            assert (row["width"], row["height"]) == (3, 2)
+            assert cast(int, row["size_bytes"]) > 0
+            assert cast(float, row["time_s"]) >= 0.0
         header, _ = read_container(output_path)
         assert (header.width, header.height) == (3, 2)
-        assert (header.predictor, header.entropy) == ("loco_i", "golomb_rice")
+        assert (header.predictor, header.entropy) == ("loco_i", "rans")
         assert header.model_id is None
         np.testing.assert_array_equal(decode_image(output_path), image)
     else:
@@ -327,10 +346,12 @@ def test_run_benchmark_prepares_one_session_before_image_iteration_and_reuses_co
     monkeypatch.setattr(benchmark_module, "benchmark_image", fake_benchmark_image)
     df = benchmark_module.run_benchmark(BenchmarkRequest(folder=tmp_path, out=tmp_path / "out.csv"))
     assert len(sessions) == 1
-    assert events == ["session", "prepare", "image", "image"]
+    assert events == ["session", *(["prepare"] * len(OWN_CODECS)), "image", "image"]
     assert len(seen_prepared) == 2
     assert seen_prepared[0] is seen_prepared[1]
-    assert seen_prepared[0][0].codec is prepared_codecs[0]
+    assert len(seen_prepared[0]) == len(prepared_codecs) == len(OWN_CODECS)
+    for prepared_entry, codec in zip(seen_prepared[0], prepared_codecs, strict=True):
+        assert prepared_entry.codec is codec
     assert list(df["file"]) == ["01.png", "02.png"]
 
 

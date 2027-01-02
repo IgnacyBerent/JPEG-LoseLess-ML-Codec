@@ -24,6 +24,7 @@ from jpg_compress.entropy.base import EntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
 from jpg_compress.entropy.range_coder import RANGE_BACKEND_ID
+from jpg_compress.entropy.rans import RANS_BACKEND_ID
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
 from jpg_compress.predictors.base import Predictor
@@ -39,7 +40,11 @@ if TYPE_CHECKING:
 
 WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID,)
 WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
-WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID, RANGE_BACKEND_ID)
+WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (
+    GOLOMB_RICE_BACKEND_ID,
+    RANGE_BACKEND_ID,
+    RANS_BACKEND_ID,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,11 +462,24 @@ def _build_entropy(entropy_id: str, context_model: ContextModel) -> EntropyCoder
             bias_correction=False,
         )
     from jpg_compress.entropy.mappers import HybridTokenMapper  # noqa: PLC0415
-    from jpg_compress.entropy.range_coder import RangeBackend  # noqa: PLC0415
 
-    return EntropyCoderFacade(
-        HybridTokenMapper(),
-        context_model,
-        RangeBackend(),
-        bias_correction=False,
-    )
+    if entropy_id == RANGE_BACKEND_ID:
+        from jpg_compress.entropy.range_coder import RangeBackend  # noqa: PLC0415
+
+        return EntropyCoderFacade(
+            HybridTokenMapper(),
+            context_model,
+            RangeBackend(),
+            bias_correction=False,
+        )
+    if entropy_id == RANS_BACKEND_ID:
+        from jpg_compress.entropy.rans import RansBackend  # noqa: PLC0415
+
+        return EntropyCoderFacade(
+            HybridTokenMapper(),
+            context_model,
+            RansBackend(),
+            bias_correction=False,
+        )
+    wired = ", ".join(WIRED_ENTROPY_IDS)
+    raise ValueError(f"Entropy coder {str(entropy_id)!r} is not wired; wired entropy IDs: {wired}.")
