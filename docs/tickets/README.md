@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0013](T-0013-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
-| [T-0013-T](T-0013-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests |
 | [T-0014](T-0014-training-evaluation-pipeline.md) | Linear training and evaluation pipeline | implementation |
 | [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for linear training and evaluation pipeline | tests |
 | [T-0015](T-0015-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |

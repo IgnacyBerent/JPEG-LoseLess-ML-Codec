@@ -3,12 +3,13 @@
 Resolves stable IDs once into a cached ``Codec`` per immutable
 :class:`SelectionKey`, owned by one CLI command or benchmark run and reused
 sequentially across streams (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004,
-C-ADR-0006, C-ADR-0007, C-ADR-0008, E-ADR-0001, E-ADR-0004, P-ADR-0001, P-ADR-0005).
+C-ADR-0005, C-ADR-0006, C-ADR-0007, C-ADR-0008, E-ADR-0001, E-ADR-0004,
+P-ADR-0001, P-ADR-0002, P-ADR-0005, P-ADR-0006).
 Container validation stays in the format layer; image validation stays at the
 codec boundary.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -25,10 +26,20 @@ from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
 from jpg_compress.entropy.range_coder import RANGE_BACKEND_ID
 from jpg_compress.entropy.rans import RANS_BACKEND_ID
-from jpg_compress.format import ContainerHeader, read_container, write_container
+from jpg_compress.format import (
+    ContainerHeader,
+    LoadedModelBundle,
+    load_bundle,
+    load_model_bundle,
+    load_referenced_bundle,
+    read_container,
+    write_container,
+)
+from jpg_compress.format.artifacts import DEFAULT_VERSION, MODELS_DIR_NAME
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
 from jpg_compress.predictors.base import Predictor
 from jpg_compress.predictors.registry import (
+    LINEAR_ID,
     LOCO_I_ID,
     get_predictor_descriptor,
     get_predictor_factory,
@@ -38,7 +49,7 @@ from jpg_compress.utils.pixels import CHANNEL_COUNT, DEFAULT_BIT_DEPTH, validate
 if TYPE_CHECKING:
     from jpg_compress.entropy.context import ContextModel
 
-WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID,)
+WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID, LINEAR_ID)
 WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
 WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (
     GOLOMB_RICE_BACKEND_ID,
@@ -122,6 +133,7 @@ class CompositionSession:
     def __init__(self) -> None:
         """Create an empty per-run session cache."""
         self._prepared: dict[SelectionKey, Codec] = {}
+        self._loaded_bundles: dict[SelectionKey, LoadedModelBundle | None] = {}
 
     def prepare(
         self,
@@ -191,11 +203,33 @@ class CompositionSession:
         """Return immutable selection keys currently cached in this session."""
         return tuple(self._prepared)
 
+    def selection_with_model_reference(self, selection: SelectionKey) -> SelectionKey:
+        """Return ``selection`` with the loaded bundle's container model reference fields.
+
+        Selections without a loaded model bundle are returned unchanged. This
+        supplies the model ID, version and bundle hash written into encoded
+        container headers without loading the bundle a second time.
+        """
+        bundle = self._loaded_bundles.get(selection)
+        if bundle is None:
+            return selection
+        metadata = bundle.metadata
+        return replace(
+            selection,
+            model_id=str(metadata.predictor),
+            model_version=metadata.version,
+            model_hash=metadata.bundle_hash,
+        )
+
     def _get_or_build(self, selection: SelectionKey) -> Codec:
         prepared = self._prepared.get(selection)
         if prepared is None:
-            prepared = _build_codec(selection)
+            validate_bit_depth(selection.bit_depth)
+            _validate_selection_ids(selection)
+            bundle = _load_model_bundle(selection)
+            prepared = _build_codec(selection, bundle)
             self._prepared[selection] = prepared
+            self._loaded_bundles[selection] = bundle
         return prepared
 
 
@@ -275,7 +309,12 @@ def encode_image(  # noqa: PLR0913 - options mirror codec and container fields
     )
     codec = active_session.prepare_key(selection)
     encoded = codec.encode(image)
-    write_encoded_image(output_path, image, encoded, selection)
+    write_encoded_image(
+        output_path,
+        image,
+        encoded,
+        active_session.selection_with_model_reference(selection),
+    )
 
 
 def write_encoded_image(
@@ -344,10 +383,7 @@ def _require_models_root(models_root: Path | None) -> Path | None:
     return models_root
 
 
-def _build_codec(selection: SelectionKey) -> Codec:
-    validate_bit_depth(selection.bit_depth)
-    _validate_selection_ids(selection)
-    bundle = _load_model_bundle(selection)
+def _build_codec(selection: SelectionKey, bundle: LoadedModelBundle | None) -> Codec:
     predictor = _build_predictor(selection.predictor_id, bundle)
     context_model = _build_context_model(selection.context_model_id)
     entropy = _build_entropy(selection.entropy_id, context_model)
@@ -411,14 +447,55 @@ def _validate_selection_ids(selection: SelectionKey) -> None:
         )
 
 
-def _load_model_bundle(_selection: SelectionKey) -> object | None:
+def _load_model_bundle(selection: SelectionKey) -> LoadedModelBundle | None:
     """Resolve and load model artifacts for a selection.
 
     Model-bundle resolution, validation, loading and caching follow P-ADR-0005
-    and C-ADR-0006 under ``selection.models_root``. No ML predictor is wired
-    yet, so this seam returns no bundle without artifact I/O.
+    and C-ADR-0006 under the explicit bundle path or
+    ``<models_root>/<method>/<version>/``. Model-free predictors return ``None``.
     """
-    return None
+    descriptor = get_predictor_descriptor(selection.predictor_id)
+    if not descriptor.requires_model_bundle:
+        return None
+    method = descriptor.model_method
+    if method is None:
+        raise ValueError(
+            f"Predictor {str(selection.predictor_id)!r} requires a model bundle "
+            "but has no model method descriptor."
+        )
+    if selection.model_id is not None and selection.model_id != method:
+        raise ValueError(
+            f"Model reference method mismatch: expected {method!r}, got {selection.model_id!r}."
+        )
+    if selection.model is not None:
+        expected_version = selection.model_version or DEFAULT_VERSION
+        return load_bundle(
+            Path(selection.model),
+            expected_method=method,
+            expected_version=expected_version,
+            expected_hash=selection.model_hash,
+        )
+    models_root = (
+        selection.models_root if selection.models_root is not None else Path(MODELS_DIR_NAME)
+    )
+    has_reference = any(
+        value is not None
+        for value in (selection.model_id, selection.model_version, selection.model_hash)
+    )
+    if has_reference:
+        if selection.model_version is None or selection.model_hash is None:
+            raise ValueError(
+                "Model reference for predictor "
+                f"{str(selection.predictor_id)!r} must provide model_id, model_version and "
+                "model_hash."
+            )
+        return load_referenced_bundle(
+            models_root,
+            method=method,
+            version=selection.model_version,
+            bundle_hash=selection.model_hash,
+        )
+    return load_model_bundle(models_root, method, DEFAULT_VERSION)
 
 
 def _build_predictor(predictor_id: str, bundle: object | None) -> Predictor:
