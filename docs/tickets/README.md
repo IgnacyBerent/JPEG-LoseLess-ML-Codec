@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0010](T-0010-adaptive-range-coder-backend.md) | Adaptive context-conditioned range-coder backend | implementation |
-| [T-0010-T](T-0010-T-adaptive-range-coder-backend.md) | Tests for adaptive range-coder backend | tests |
 | [T-0011](T-0011-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
 | [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests |
 | [T-0012](T-0012-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
