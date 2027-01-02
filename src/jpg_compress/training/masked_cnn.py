@@ -36,7 +36,9 @@ from jpg_compress.format.artifacts import (
     write_bundle_metadata,
 )
 from jpg_compress.predictors.features import FEATURE_CONTRACT_VERSION, extract_target_plane
+from jpg_compress.predictors.loco_i import _med_plane
 from jpg_compress.predictors.masked_cnn import (
+    _INPUT_TERMS_BY_CHANNEL,
     ACCUMULATOR_BITS,
     CAUSAL_KERNEL_MASK,
     INT16_SYMMETRIC_MAX,
@@ -56,6 +58,11 @@ from jpg_compress.predictors.masked_cnn import (
     MaskedCNNChannelModel,
     MaskedCNNLayer,
     RationalScale,
+    _accumulate_batch,
+    _apply_activation_requantization,
+    _finalize_batch,
+    _first_layer_batch,
+    _quantize_activation_array,
     channel_model_from_artifact,
 )
 from jpg_compress.predictors.registry import MASKED_CNN_ID
@@ -512,6 +519,68 @@ def quantize_masked_cnn_channel(
         loss=config.loss,
         feature_contract_version=FEATURE_CONTRACT_VERSION,
         format_version=MASKED_CNN_FORMAT_VERSION,
+    )
+
+
+def predict_masked_cnn_patches(
+    model: MaskedCNNChannelModel,
+    patches: np.ndarray,
+) -> np.ndarray:
+    """Predict pixels from pre-extracted causal patches using integer inference.
+
+    Applies the same quantized integer layer arithmetic and final MED-residual
+    combination as the deployed masked CNN predictor (C-ADR-0004, P-ADR-0006),
+    but consumes an ``(N, channel + 1, 5, 5)`` patch matrix so offline
+    validation can score candidate channel models without materializing image
+    planes. The returned ``int64`` predictions are in ``[0, 255]``.
+    """
+    if not isinstance(model, MaskedCNNChannelModel):
+        raise TypeError(f"model must be a MaskedCNNChannelModel; got {type(model).__name__}.")
+    channel_index = _CHANNEL_INDEX[model.channel]
+    patch_data = _validate_patch_matrix(
+        patches,
+        input_channels=channel_index + 1,
+        label="patches",
+    )
+    terms = _INPUT_TERMS_BY_CHANNEL[channel_index]
+    raw_columns = np.empty((int(patch_data.shape[0]), len(terms)), dtype=np.int64)
+    for column, (plane, kernel_row, kernel_col, _offset) in enumerate(terms):
+        raw_columns[:, column] = patch_data[:, plane, kernel_row, kernel_col]
+    first = model.layers[0]
+    quantized = _quantize_activation_array(raw_columns, first.input_scale)
+    first_weights = np.asarray(
+        [
+            [int(first.weights_q[output, plane, row, col]) for plane, row, col, _offset in terms]
+            for output in range(first.out_channels)
+        ],
+        dtype=np.int64,
+    )
+    accumulators = _first_layer_batch(first, quantized, first_weights)
+    accumulators = _apply_activation_requantization(accumulators, first)
+    for layer_index in range(1, len(model.layers)):
+        layer = model.layers[layer_index]
+        weights = np.asarray(
+            layer.weights_q[:, :, 0, 0],
+            dtype=np.int64,
+        ).reshape(layer.out_channels, layer.in_channels)
+        accumulators = _accumulate_batch(layer, accumulators, weights)
+        if layer_index < len(model.layers) - 1:
+            accumulators = _apply_activation_requantization(accumulators, layer)
+    center = KERNEL_SIZE // 2
+    med_values = _med_plane(
+        patch_data[:, channel_index, center, center - 1],
+        patch_data[:, channel_index, center - 1, center],
+        patch_data[:, channel_index, center - 1, center - 1],
+        bit_depth=DEFAULT_BIT_DEPTH,
+    )
+    return np.asarray(
+        _finalize_batch(
+            accumulators[:, 0],
+            final_layer=model.layers[-1],
+            med_values=np.asarray(med_values, dtype=np.int64),
+            bit_depth=DEFAULT_BIT_DEPTH,
+        ),
+        dtype=np.int64,
     )
 
 
@@ -1081,6 +1150,11 @@ def _installed_library_versions() -> dict[str, str]:
     return versions
 
 
+def require_torch() -> None:
+    """Raise a models-group hint ``ImportError`` when PyTorch is unavailable."""
+    _import_torch()
+
+
 def _validate_patch_matrix(
     patches: np.ndarray,
     *,
@@ -1242,10 +1316,12 @@ __all__ = [
     "fit_masked_cnn_channel",
     "masked_cnn_fixed_settings",
     "masked_cnn_quantization_metadata",
+    "predict_masked_cnn_patches",
     "quantize_masked_cnn_channel",
     "quantize_symmetric_int16",
     "quantize_symmetric_int32",
     "rational_scale_from_max",
+    "require_torch",
     "save_masked_cnn_bundle",
     "serialize_masked_cnn_channel_artifact",
 ]

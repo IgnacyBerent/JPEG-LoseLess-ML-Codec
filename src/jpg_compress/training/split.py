@@ -1,10 +1,11 @@
 """Deterministic per-image pixel splits and uniform training sampling.
 
 Implements the in-sample seed-42 90/10 per-image validation split and the
-uniform-without-replacement linear training sampler of C-ADR-0005 and
-P-ADR-0002, with isolated deterministic NumPy RNG streams for C-ADR-0004 and
-the training-only contracts of C-ADR-0006, E-ADR-0004, P-ADR-0001, P-ADR-0005
-and P-ADR-0006. This module is never imported by deployed inference paths.
+uniform-without-replacement linear, GBDT and masked CNN training samplers of
+C-ADR-0005, P-ADR-0002, P-ADR-0003 and P-ADR-0004, with isolated deterministic
+NumPy RNG streams for C-ADR-0004 and the training-only contracts of
+C-ADR-0006, E-ADR-0004, P-ADR-0001, P-ADR-0005 and P-ADR-0006. This module is
+never imported by deployed inference paths.
 """
 
 from collections.abc import Sequence
@@ -13,15 +14,26 @@ from typing import Final
 
 import numpy as np
 
+from jpg_compress.training.gbdt import GBDT_LOSSES, GBDTConfig
 from jpg_compress.training.linear import TRAINING_SEED
+from jpg_compress.training.masked_cnn import MASKED_CNN_LOSSES, MaskedCNNConfig
 
 SPLIT_VALIDATION_FRACTION: Final = 0.10
 SPLIT_TRAIN_FRACTION: Final = 0.90
 MAX_LINEAR_TRAIN_PIXELS: Final = 2_000_000
+GBDT_TUNING_MAX_PIXELS_PER_CHANNEL: Final = 250_000
+GBDT_REFIT_MAX_PIXELS_PER_CHANNEL: Final = 1_000_000
+MASKED_CNN_TRAIN_PATCHES_PER_EPOCH: Final = 200_000
+MASKED_CNN_VALIDATION_PATCHES_PER_CHANNEL: Final = 20_000
 
 SPLIT_STREAM_DOMAIN: Final = 0
 LINEAR_TUNING_STREAM_DOMAIN: Final = 1
 LINEAR_REFIT_STREAM_DOMAIN: Final = 2
+GBDT_TUNING_STREAM_DOMAIN: Final = 3
+GBDT_REFIT_STREAM_DOMAIN: Final = 4
+MASKED_CNN_TUNING_STREAM_DOMAIN: Final = 5
+MASKED_CNN_REFIT_STREAM_DOMAIN: Final = 6
+MASKED_CNN_VALIDATION_STREAM_DOMAIN: Final = 7
 
 SPLIT_RULE_DESCRIPTION: Final = (
     "per-image pixel split: n_val = max(1, int(0.10 * height * width)), "
@@ -47,6 +59,54 @@ LINEAR_TUNING_RNG_DESCRIPTION: Final = (
 LINEAR_REFIT_RNG_DESCRIPTION: Final = (
     "numpy.random.default_rng(numpy.random.SeedSequence([seed, 2, channel_index])) "
     "with G=0, R=1, B=2"
+)
+GBDT_TUNING_SAMPLING_RULE: Final = (
+    "uniform without replacement from the training split, isolated per channel "
+    "and grid configuration; at most 250,000 pixels per channel"
+)
+GBDT_REFIT_SAMPLING_RULE: Final = (
+    "uniform without replacement from all pixels of all 24 images, isolated per "
+    "channel and selected configuration; at most 1,000,000 pixels per channel"
+)
+GBDT_TUNING_RNG_DESCRIPTION: Final = (
+    "numpy.random.default_rng(numpy.random.SeedSequence([seed, 3, channel_index, "
+    "*gbdt_config_stream_key(config)])) with G=0, R=1, B=2 and a stable "
+    "configuration key from the selected hyperparameters"
+)
+GBDT_REFIT_RNG_DESCRIPTION: Final = (
+    "numpy.random.default_rng(numpy.random.SeedSequence([seed, 4, channel_index, "
+    "*gbdt_config_stream_key(config)])) with G=0, R=1, B=2 and a stable "
+    "configuration key from the selected hyperparameters"
+)
+MASKED_CNN_TUNING_SAMPLING_RULE: Final = (
+    "uniform without replacement causal patches centered on training-split "
+    "pixels, isolated per channel, grid configuration and epoch; 200,000 "
+    "patches per channel per epoch"
+)
+MASKED_CNN_VALIDATION_SAMPLING_RULE: Final = (
+    "uniform without replacement causal patches centered on validation-split "
+    "pixels, isolated per channel and grid configuration; 20,000 patches per "
+    "channel"
+)
+MASKED_CNN_REFIT_SAMPLING_RULE: Final = (
+    "uniform without replacement causal patches centered on all pixels of all "
+    "24 images, isolated per channel and selected configuration; 200,000 "
+    "patches per channel per epoch"
+)
+MASKED_CNN_TUNING_RNG_DESCRIPTION: Final = (
+    "numpy.random.default_rng(numpy.random.SeedSequence([seed, 5, channel_index, "
+    "*masked_cnn_config_stream_key(config), epoch])) with G=0, R=1, B=2, a "
+    "stable configuration key and zero-based epoch"
+)
+MASKED_CNN_REFIT_RNG_DESCRIPTION: Final = (
+    "numpy.random.default_rng(numpy.random.SeedSequence([seed, 6, channel_index, "
+    "*masked_cnn_config_stream_key(config), epoch])) with G=0, R=1, B=2, a "
+    "stable configuration key and zero-based epoch"
+)
+MASKED_CNN_VALIDATION_RNG_DESCRIPTION: Final = (
+    "numpy.random.default_rng(numpy.random.SeedSequence([seed, 7, channel_index, "
+    "*masked_cnn_config_stream_key(config)])) with G=0, R=1, B=2 and a stable "
+    "configuration key"
 )
 
 
@@ -207,11 +267,103 @@ def sample_uniform_indices(
 
 def linear_sample_stream(channel_index: int, *, refit: bool) -> tuple[int, ...]:
     """Return the isolated RNG stream key for one linear sampling stage/channel."""
+    _validate_channel_index(channel_index)
+    domain = LINEAR_REFIT_STREAM_DOMAIN if refit else LINEAR_TUNING_STREAM_DOMAIN
+    return (domain, channel_index)
+
+
+def gbdt_config_stream_key(config: GBDTConfig) -> tuple[int, ...]:
+    """Return the stable integer key isolating one GBDT grid configuration.
+
+    The key encodes the tuned fields in fixed order with exact float ratios so
+    reordering grid iteration never changes a configuration's sampling stream.
+    """
+    if not isinstance(config, GBDTConfig):
+        raise TypeError(f"config must be a GBDTConfig; got {type(config).__name__}.")
+    return (
+        GBDT_LOSSES.index(config.loss),
+        *_float_stream_key(config.learning_rate),
+        config.max_iter,
+        config.max_leaf_nodes,
+        config.min_samples_leaf,
+        *_float_stream_key(config.l2_regularization),
+        config.max_bins,
+        int(config.early_stopping),
+        config.random_state,
+    )
+
+
+def gbdt_sample_stream(
+    channel_index: int,
+    *,
+    config: GBDTConfig,
+    refit: bool,
+) -> tuple[int, ...]:
+    """Return the isolated RNG stream key for one GBDT stage/channel/config."""
+    _validate_channel_index(channel_index)
+    domain = GBDT_REFIT_STREAM_DOMAIN if refit else GBDT_TUNING_STREAM_DOMAIN
+    return (domain, channel_index, *gbdt_config_stream_key(config))
+
+
+def masked_cnn_config_stream_key(config: MaskedCNNConfig) -> tuple[int, ...]:
+    """Return the stable integer key isolating one masked CNN configuration."""
+    if not isinstance(config, MaskedCNNConfig):
+        raise TypeError(f"config must be a MaskedCNNConfig; got {type(config).__name__}.")
+    return (
+        config.layers,
+        config.hidden_channels,
+        MASKED_CNN_LOSSES.index(config.loss),
+        *_float_stream_key(config.learning_rate),
+        *_float_stream_key(config.weight_decay),
+        config.batch_size,
+        config.train_examples_per_channel,
+        config.validation_examples_per_channel,
+        config.max_epochs,
+        config.early_stopping_patience,
+        *_float_stream_key(config.gradient_clip_norm),
+        config.seed,
+    )
+
+
+def masked_cnn_training_sample_stream(
+    channel_index: int,
+    *,
+    config: MaskedCNNConfig,
+    refit: bool,
+    epoch: int = 0,
+) -> tuple[int, ...]:
+    """Return the isolated RNG stream key for CNN training patches at one epoch."""
+    _validate_channel_index(channel_index)
+    _validate_int_not_bool(epoch, "epoch")
+    if epoch < 0:
+        raise ValueError(f"epoch must be non-negative; got {epoch}.")
+    domain = MASKED_CNN_REFIT_STREAM_DOMAIN if refit else MASKED_CNN_TUNING_STREAM_DOMAIN
+    return (domain, channel_index, *masked_cnn_config_stream_key(config), epoch)
+
+
+def masked_cnn_validation_sample_stream(
+    channel_index: int,
+    *,
+    config: MaskedCNNConfig,
+) -> tuple[int, ...]:
+    """Return the isolated RNG stream key for CNN validation patches."""
+    _validate_channel_index(channel_index)
+    return (
+        MASKED_CNN_VALIDATION_STREAM_DOMAIN,
+        channel_index,
+        *masked_cnn_config_stream_key(config),
+    )
+
+
+def _float_stream_key(value: float) -> tuple[int, int]:
+    numerator, denominator = float(value).as_integer_ratio()
+    return (numerator, denominator)
+
+
+def _validate_channel_index(channel_index: int) -> None:
     _validate_int_not_bool(channel_index, "channel_index")
     if channel_index not in (0, 1, 2):
         raise ValueError(f"channel_index must be 0, 1 or 2; got {channel_index}.")
-    domain = LINEAR_REFIT_STREAM_DOMAIN if refit else LINEAR_TUNING_STREAM_DOMAIN
-    return (domain, channel_index)
 
 
 def _validate_seed(seed: int) -> None:
@@ -224,10 +376,24 @@ def _validate_int_not_bool(value: int, name: str) -> None:
 
 
 __all__ = [
+    "GBDT_REFIT_MAX_PIXELS_PER_CHANNEL",
+    "GBDT_REFIT_RNG_DESCRIPTION",
+    "GBDT_REFIT_SAMPLING_RULE",
+    "GBDT_TUNING_MAX_PIXELS_PER_CHANNEL",
+    "GBDT_TUNING_RNG_DESCRIPTION",
+    "GBDT_TUNING_SAMPLING_RULE",
     "LINEAR_REFIT_RNG_DESCRIPTION",
     "LINEAR_REFIT_SAMPLING_RULE",
     "LINEAR_TUNING_RNG_DESCRIPTION",
     "LINEAR_TUNING_SAMPLING_RULE",
+    "MASKED_CNN_REFIT_RNG_DESCRIPTION",
+    "MASKED_CNN_REFIT_SAMPLING_RULE",
+    "MASKED_CNN_TRAIN_PATCHES_PER_EPOCH",
+    "MASKED_CNN_TUNING_RNG_DESCRIPTION",
+    "MASKED_CNN_TUNING_SAMPLING_RULE",
+    "MASKED_CNN_VALIDATION_PATCHES_PER_CHANNEL",
+    "MASKED_CNN_VALIDATION_RNG_DESCRIPTION",
+    "MASKED_CNN_VALIDATION_SAMPLING_RULE",
     "MAX_LINEAR_TRAIN_PIXELS",
     "SPLIT_RNG_DESCRIPTION",
     "SPLIT_RULE_DESCRIPTION",
@@ -236,7 +402,12 @@ __all__ = [
     "TRAINING_SEED",
     "ImagePixelSplit",
     "build_dataset_splits",
+    "gbdt_config_stream_key",
+    "gbdt_sample_stream",
     "linear_sample_stream",
+    "masked_cnn_config_stream_key",
+    "masked_cnn_training_sample_stream",
+    "masked_cnn_validation_sample_stream",
     "sample_uniform_indices",
     "split_pixel_indices",
 ]
