@@ -1,4 +1,5 @@
 import importlib.util
+from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
 
@@ -68,7 +69,7 @@ def test_joblib_tiny_bundle_save_validate_load_use_roundtrip_passes(tmp_path: Pa
 @pytest.mark.skipif(not HAS_TORCH, reason=TORCH_SKIP_REASON)
 @pytest.mark.integration
 def test_torch_tiny_bundle_save_validate_load_use_roundtrip_passes(tmp_path: Path) -> None:
-    import torch  # noqa: PLC0415
+    torch = cast(Any, import_module("torch"))
 
     features = torch.tensor([1, 2, 3], dtype=torch.int32)
     objects: dict[str, object] = {}

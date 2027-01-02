@@ -4,6 +4,7 @@ import subprocess
 import sys
 import types
 from dataclasses import FrozenInstanceError
+from importlib import import_module
 from importlib.metadata import PackageNotFoundError
 from importlib.util import find_spec
 from pathlib import Path
@@ -653,7 +654,7 @@ def test_torch_artifact_helpers_call_save_and_load_with_weights_only_passes(
 def test_torch_channel_artifact_roundtrip_preserves_tiny_state_passes(
     tmp_path: Path,
 ) -> None:
-    import torch  # noqa: PLC0415
+    torch = cast(Any, import_module("torch"))
 
     state = {
         "weights": torch.tensor([[1, -2], [3, -4]], dtype=torch.int16),
