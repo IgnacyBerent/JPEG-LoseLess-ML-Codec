@@ -21,6 +21,22 @@ GOVERNING_TRAINING_ADRS: Final = (
     "P-ADR-0006",
 )
 FORBIDDEN_TRAINING_LAYERS: Final = frozenset({"cli", "codecs", "benchmark"})
+EXPECTED_TRAINING_MODULE_NAMES: Final = frozenset(
+    {
+        "__init__.py",
+        "__main__.py",
+        "dataset.py",
+        "gbdt.py",
+        "gbdt_pipeline.py",
+        "linear.py",
+        "linear_pipeline.py",
+        "masked_cnn.py",
+        "masked_cnn_pipeline.py",
+        "metrics.py",
+        "pipeline.py",
+        "split.py",
+    }
+)
 
 
 def _top_level_imported_modules(tree: ast.Module) -> set[str]:
@@ -36,16 +52,7 @@ def _top_level_imported_modules(tree: ast.Module) -> set[str]:
 @pytest.mark.static
 def test_training_package_docstrings_cite_governing_adrs_passes() -> None:
     assert TRAINING_MODULES
-    assert {
-        "__init__.py",
-        "__main__.py",
-        "dataset.py",
-        "linear.py",
-        "linear_pipeline.py",
-        "metrics.py",
-        "pipeline.py",
-        "split.py",
-    } <= {path.name for path in TRAINING_MODULES}
+    assert {path.name for path in TRAINING_MODULES} >= EXPECTED_TRAINING_MODULE_NAMES
 
     for path in TRAINING_MODULES:
         docstring = ast.get_docstring(parse_module(path))
@@ -91,3 +98,20 @@ def test_training_entrypoint_top_level_imports_stay_lightweight_passes() -> None
     )
 
     assert training_imports == []
+
+
+@pytest.mark.static
+def test_gbdt_and_masked_cnn_training_modules_cite_predictor_adrs_passes() -> None:
+    expected = {
+        "gbdt.py": ("P-ADR-0003",),
+        "gbdt_pipeline.py": ("P-ADR-0003",),
+        "masked_cnn.py": ("P-ADR-0004",),
+        "masked_cnn_pipeline.py": ("P-ADR-0004",),
+    }
+    for name, adr_ids in expected.items():
+        path = TRAINING_DIR / name
+        assert path.is_file()
+        docstring = ast.get_docstring(parse_module(path))
+        assert docstring is not None, f"{name} is missing a module docstring"
+        for adr_id in adr_ids:
+            assert adr_id in docstring, f"{name} docstring must cite {adr_id}"

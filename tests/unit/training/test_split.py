@@ -1,18 +1,35 @@
+from dataclasses import replace
 from typing import cast
 
 import numpy as np
 import pytest
 
+from jpg_compress.training.gbdt import GBDTConfig, enumerate_gbdt_configs
+from jpg_compress.training.masked_cnn import MaskedCNNConfig, enumerate_masked_cnn_configs
 from jpg_compress.training.split import (
+    GBDT_REFIT_MAX_PIXELS_PER_CHANNEL,
+    GBDT_REFIT_SAMPLING_RULE,
+    GBDT_TUNING_MAX_PIXELS_PER_CHANNEL,
+    GBDT_TUNING_SAMPLING_RULE,
     LINEAR_REFIT_SAMPLING_RULE,
     LINEAR_REFIT_STREAM_DOMAIN,
     LINEAR_TUNING_SAMPLING_RULE,
     LINEAR_TUNING_STREAM_DOMAIN,
+    MASKED_CNN_REFIT_SAMPLING_RULE,
+    MASKED_CNN_TRAIN_PATCHES_PER_EPOCH,
+    MASKED_CNN_TUNING_SAMPLING_RULE,
+    MASKED_CNN_VALIDATION_PATCHES_PER_CHANNEL,
+    MASKED_CNN_VALIDATION_SAMPLING_RULE,
     MAX_LINEAR_TRAIN_PIXELS,
     SPLIT_VALIDATION_FRACTION,
     TRAINING_SEED,
     build_dataset_splits,
+    gbdt_config_stream_key,
+    gbdt_sample_stream,
     linear_sample_stream,
+    masked_cnn_config_stream_key,
+    masked_cnn_training_sample_stream,
+    masked_cnn_validation_sample_stream,
     sample_uniform_indices,
     split_pixel_indices,
 )
@@ -182,3 +199,115 @@ def test_build_dataset_splits_and_linear_stream_reject_invalid_inputs_fails() ->
         linear_sample_stream(3, refit=False)
     with pytest.raises(TypeError, match="channel_index must be an integer"):
         linear_sample_stream(boolean_value, refit=False)
+
+
+def test_gbdt_sampling_constants_and_stream_keys_isolated_by_stage_channel_config_passes() -> None:
+    configs = enumerate_gbdt_configs()
+    first, second = configs[0], configs[1]
+
+    assert GBDT_TUNING_MAX_PIXELS_PER_CHANNEL == 250_000
+    assert GBDT_REFIT_MAX_PIXELS_PER_CHANNEL == 1_000_000
+    assert "training split" in GBDT_TUNING_SAMPLING_RULE
+    assert "250,000" in GBDT_TUNING_SAMPLING_RULE
+    assert "all pixels" in GBDT_REFIT_SAMPLING_RULE
+    assert "1,000,000" in GBDT_REFIT_SAMPLING_RULE
+    assert gbdt_config_stream_key(first) == gbdt_config_stream_key(replace(first))
+    assert gbdt_config_stream_key(first) != gbdt_config_stream_key(second)
+
+    keys = {
+        gbdt_sample_stream(channel_index, config=config, refit=refit)
+        for channel_index in range(3)
+        for config in (first, second)
+        for refit in (False, True)
+    }
+
+    assert len(keys) == 12
+    assert gbdt_sample_stream(0, config=first, refit=False) != gbdt_sample_stream(
+        0,
+        config=first,
+        refit=True,
+    )
+    assert gbdt_sample_stream(0, config=first, refit=False) != gbdt_sample_stream(
+        1,
+        config=first,
+        refit=False,
+    )
+
+
+def test_masked_cnn_sampling_constants_and_stream_keys_isolated_passes() -> None:
+    configs = enumerate_masked_cnn_configs()
+    first, second = configs[0], configs[1]
+
+    assert MASKED_CNN_TRAIN_PATCHES_PER_EPOCH == 200_000
+    assert MASKED_CNN_VALIDATION_PATCHES_PER_CHANNEL == 20_000
+    assert "training-split" in MASKED_CNN_TUNING_SAMPLING_RULE
+    assert "200,000" in MASKED_CNN_TUNING_SAMPLING_RULE
+    assert "validation-split" in MASKED_CNN_VALIDATION_SAMPLING_RULE
+    assert "20,000" in MASKED_CNN_VALIDATION_SAMPLING_RULE
+    assert "all pixels" in MASKED_CNN_REFIT_SAMPLING_RULE
+    assert masked_cnn_config_stream_key(first) == masked_cnn_config_stream_key(replace(first))
+    assert masked_cnn_config_stream_key(first) != masked_cnn_config_stream_key(second)
+
+    training_keys = {
+        masked_cnn_training_sample_stream(
+            channel_index,
+            config=config,
+            refit=refit,
+            epoch=epoch,
+        )
+        for channel_index in range(3)
+        for config in (first, second)
+        for refit in (False, True)
+        for epoch in (0, 1)
+    }
+    validation_keys = {
+        masked_cnn_validation_sample_stream(channel_index, config=config)
+        for channel_index in range(3)
+        for config in (first, second)
+    }
+
+    assert len(training_keys) == 24
+    assert len(validation_keys) == 6
+    assert training_keys.isdisjoint(validation_keys)
+    assert masked_cnn_training_sample_stream(
+        0,
+        config=first,
+        refit=False,
+    ) == masked_cnn_training_sample_stream(0, config=first, refit=False, epoch=0)
+    assert masked_cnn_training_sample_stream(
+        0,
+        config=first,
+        refit=False,
+        epoch=0,
+    ) != masked_cnn_training_sample_stream(0, config=first, refit=False, epoch=1)
+    assert masked_cnn_training_sample_stream(
+        0,
+        config=first,
+        refit=False,
+    ) != masked_cnn_training_sample_stream(0, config=first, refit=True)
+
+
+def test_gbdt_and_masked_cnn_stream_keys_validate_inputs_fails() -> None:
+    gbdt_config = enumerate_gbdt_configs()[0]
+    masked_config = enumerate_masked_cnn_configs()[0]
+    boolean_value: int = True
+
+    with pytest.raises(TypeError, match="config must be a GBDTConfig"):
+        gbdt_config_stream_key(cast(GBDTConfig, object()))
+    with pytest.raises(TypeError, match="config must be a MaskedCNNConfig"):
+        masked_cnn_config_stream_key(cast(MaskedCNNConfig, object()))
+    with pytest.raises(ValueError, match="channel_index must be 0, 1 or 2"):
+        gbdt_sample_stream(3, config=gbdt_config, refit=False)
+    with pytest.raises(TypeError, match="channel_index must be an integer"):
+        gbdt_sample_stream(boolean_value, config=gbdt_config, refit=False)
+    with pytest.raises(ValueError, match="epoch must be non-negative"):
+        masked_cnn_training_sample_stream(0, config=masked_config, refit=False, epoch=-1)
+    with pytest.raises(TypeError, match="epoch must be an integer"):
+        masked_cnn_training_sample_stream(
+            0,
+            config=masked_config,
+            refit=False,
+            epoch=boolean_value,
+        )
+    with pytest.raises(ValueError, match="channel_index must be 0, 1 or 2"):
+        masked_cnn_validation_sample_stream(3, config=masked_config)
