@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from pytest_mock import MockerFixture
 
-from jpg_compress.cli import application as application_module
+from jpg_compress.cli import application as application_module, benchmark as benchmark_module
 from jpg_compress.cli.composition import CompositionSession
 from jpg_compress.cli.main import build_parser, main
 from jpg_compress.contracts import (
@@ -259,13 +259,24 @@ def test_main_passes_exact_validated_requests_to_decompress_and_benchmark_passes
             str(models_root),
         ]
     )
-    benchmark_result = main(["benchmark", str(folder), "--out", str(out_csv), "--limit", "2"])
+    benchmark_result = main(
+        [
+            "benchmark",
+            str(folder),
+            "--out",
+            str(out_csv),
+            "--limit",
+            "2",
+            "--models-root",
+            str(models_root),
+        ]
+    )
 
     assert decompress_result == 0
     assert benchmark_result == 0
     assert constructed == [
         DecompressRequest(input=container, output=decoded, models_root=models_root),
-        BenchmarkRequest(folder=folder, out=out_csv, limit=2),
+        BenchmarkRequest(folder=folder, out=out_csv, limit=2, models_root=models_root),
     ]
     assert events == [
         ("validate", constructed[0]),
@@ -542,6 +553,41 @@ def test_main_reports_model_bundle_failures_with_exit_one_fails(
     read_image.assert_not_called()
     construct_codec.assert_not_called()
     assert not output.exists()
+
+
+def test_main_benchmark_reports_missing_model_bundle_with_path_and_exit_one_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(benchmark_module, "check_dependencies", lambda: None)
+    folder = tmp_path / "images"
+    folder.mkdir()
+    (folder / "01.png").write_bytes(b"")
+    out_csv = tmp_path / "benchmark.csv"
+    missing_root = tmp_path / "missing-models"
+
+    result = main(
+        [
+            "benchmark",
+            str(folder),
+            "--out",
+            str(out_csv),
+            "--models-root",
+            str(missing_root),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert result == 1
+    assert captured.out == ""
+    assert captured.err.startswith("Error: ")
+    assert "Model bundle directory does not exist" in captured.err
+    assert str(missing_root / "linear" / "v1") in captured.err
+    assert "linear" in captured.err
+    assert "Traceback" not in captured.err
+    assert len(captured.err.strip().splitlines()) == 1
+    assert not out_csv.exists()
 
 
 def test_main_reports_missing_torch_for_masked_cnn_with_models_group_hint_fails(
