@@ -62,8 +62,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0018](T-0018-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
-| [T-0018-T](T-0018-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
 | [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
 | [T-0019-T](T-0019-T-benchmark-matrix.md) | Tests for benchmark matrix and metrics | tests |
 | [T-0020](T-0020-train-artifacts-and-full-benchmark.md) | Verify/refresh artifacts and run full Kodak benchmark | implementation |
