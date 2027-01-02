@@ -3,8 +3,9 @@
 Implements the exhaustive linear/ridge configuration grid and in-sample fitting
 protocol of C-ADR-0005 and P-ADR-0002, the signed Q16.16 weight/bias
 quantization of C-ADR-0004, joblib per-channel artifact bundles and metadata of
-C-ADR-0006, P-ADR-0001 and P-ADR-0005, and the shared causal feature/target
-contract of P-ADR-0006. This training-only module is never imported by deployed
+C-ADR-0006, P-ADR-0001 and P-ADR-0005, the shared causal feature/target
+contract of P-ADR-0006, and validation evaluation under the shared context
+model of E-ADR-0004. This training-only module is never imported by deployed
 prediction paths; inference receives the resulting quantized integer models.
 """
 
