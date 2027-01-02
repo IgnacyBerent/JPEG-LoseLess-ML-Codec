@@ -62,8 +62,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0017](T-0017-training-evaluation-pipeline-gbdt-cnn-extension.md) | Training pipeline extension and artifacts for GBDT and masked CNN | implementation |
-| [T-0017-T](T-0017-T-training-evaluation-pipeline-gbdt-cnn-extension.md) | Tests for GBDT and masked CNN training pipeline extension | tests |
 | [T-0018](T-0018-cli-compress-decompress.md) | CLI compress/decompress wiring and error handling | implementation |
 | [T-0018-T](T-0018-T-cli-compress-decompress.md) | Tests for CLI compress/decompress wiring and error handling | tests |
 | [T-0019](T-0019-benchmark-matrix.md) | Benchmark matrix and metrics | implementation |
