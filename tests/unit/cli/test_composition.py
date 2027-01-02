@@ -25,7 +25,7 @@ from jpg_compress.contracts import (
     EntropyBackendIdType,
     PredictorIdType,
 )
-from jpg_compress.format import ContainerHeader, read_container
+from jpg_compress.format import read_container
 from jpg_compress.utils.pixels import CHANNEL_COUNT
 from tests.factories import (
     DEFAULT_SEED,
@@ -110,12 +110,6 @@ def test_build_codec_resolves_rans_components_and_roundtrips_passes() -> None:
     ("predictor_id", "entropy_id", "context_model_id", "message"),
     [
         ("unknown", "golomb_rice", "shared_causal", "'unknown' is not a valid PredictorIdType"),
-        (
-            "masked_cnn",
-            "golomb_rice",
-            "shared_causal",
-            "Predictor 'masked_cnn' is not wired in stage 1",
-        ),
         ("loco_i", "unknown", "shared_causal", "'unknown' is not a valid EntropyBackendIdType"),
         (
             "loco_i",
@@ -126,12 +120,11 @@ def test_build_codec_resolves_rans_components_and_roundtrips_passes() -> None:
     ],
     ids=[
         "unknown-predictor",
-        "unwired-predictor",
         "unknown-entropy",
         "unknown-context",
     ],
 )
-def test_build_codec_rejects_unknown_or_unwired_ids_before_constructing_codec_fails(
+def test_build_codec_rejects_unknown_ids_before_constructing_codec_fails(
     mocker: MockerFixture,
     predictor_id: str,
     entropy_id: str,
@@ -186,31 +179,14 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
         assert session.prepared_selections == ()
 
 
-@pytest.mark.parametrize(
-    ("header", "message"),
-    [
-        (
-            build_container_header(
-                predictor=PredictorIdType.MASKED_CNN,
-                entropy=EntropyBackendIdType.GOLOMB_RICE,
-            ),
-            "Predictor 'masked_cnn' is not wired in stage 1",
-        ),
-        (
-            build_container_header(
-                predictor=PredictorIdType.LOCO_I,
-                entropy=EntropyBackendIdType.GOLOMB_RICE,
-                bit_depth=16,
-            ),
-            "Unsupported bit depth: 16",
-        ),
-    ],
-    ids=["unwired-predictor", "unsupported-bit-depth"],
-)
-def test_build_codec_from_header_rejects_unwired_components_or_bit_depth_fails(
-    header: ContainerHeader, message: str
-) -> None:
-    with pytest.raises(ValueError, match=re.escape(message)):
+def test_build_codec_from_header_rejects_unsupported_bit_depth_fails() -> None:
+    header = build_container_header(
+        predictor=PredictorIdType.LOCO_I,
+        entropy=EntropyBackendIdType.GOLOMB_RICE,
+        bit_depth=16,
+    )
+
+    with pytest.raises(ValueError, match=re.escape("Unsupported bit depth: 16")):
         build_codec_from_header(header)
 
 

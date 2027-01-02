@@ -46,6 +46,12 @@ from tests.factories.linear import (
     build_linear_training_samples,
     write_linear_bundle,
 )
+from tests.factories.masked_cnn import (
+    build_masked_cnn_channel_model,
+    build_masked_cnn_channel_models,
+    build_masked_cnn_layer,
+    write_masked_cnn_bundle,
+)
 
 __all__ = [
     "CHANNEL_INDEX",
@@ -69,6 +75,9 @@ __all__ = [
     "build_linear_channel_model",
     "build_linear_channel_models",
     "build_linear_training_samples",
+    "build_masked_cnn_channel_model",
+    "build_masked_cnn_channel_models",
+    "build_masked_cnn_layer",
     "build_model_bundle",
     "build_model_metadata",
     "build_png_bytes",
@@ -83,6 +92,7 @@ __all__ = [
     "sha256_hex",
     "write_gbdt_bundle",
     "write_linear_bundle",
+    "write_masked_cnn_bundle",
     "write_png",
     "write_ppm",
 ]
