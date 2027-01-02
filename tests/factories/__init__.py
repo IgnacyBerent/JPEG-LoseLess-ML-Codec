@@ -24,6 +24,12 @@ from tests.factories.images import (
     mutate_non_causal,
 )
 from tests.factories.io import build_ppm, write_ppm
+from tests.factories.linear import (
+    build_linear_channel_model,
+    build_linear_channel_models,
+    build_linear_training_samples,
+    write_linear_bundle,
+)
 
 __all__ = [
     "CHANNEL_INDEX",
@@ -37,6 +43,9 @@ __all__ = [
     "build_container_bytes",
     "build_container_header",
     "build_image",
+    "build_linear_channel_model",
+    "build_linear_channel_models",
+    "build_linear_training_samples",
     "build_model_bundle",
     "build_model_metadata",
     "build_ppm",
@@ -47,5 +56,6 @@ __all__ = [
     "make_rng",
     "mutate_non_causal",
     "sha256_hex",
+    "write_linear_bundle",
     "write_ppm",
 ]
