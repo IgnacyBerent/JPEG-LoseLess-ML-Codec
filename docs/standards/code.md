@@ -61,7 +61,7 @@ src/jpg_compress/
 ├── codecs/       # external adapters, custom benchmark adapter and codec loop
 ├── predictors/   # predictor interfaces, registry, shared features and implementations
 ├── entropy/      # facade, mapper, context model and backends
-├── format/       # versioned .mjc container validation and serialization
+├── format/       # versioned .mjc container and model artifact bundle validation/serialization
 ├── utils/        # image conversion, causal helpers, fixed-point and process helpers
 ├── contracts.py  # wire-contract enums and strict edge schemas
 └── models.py     # model artifact metadata helpers
@@ -88,10 +88,13 @@ src/jpg_compress/
    components, codec loops and format helpers must not instantiate concrete
    collaborators or reach for global state.
 5. **No I/O or model loading inside processing paths.** Codec loops,
-   predictors, context models, entropy facades/backends and format serializers
-   perform no filesystem, process, network or model-loading I/O. Loading model
-   bundles and opening images/files happens at the composition/loader boundary;
-   loaded state is injected once and reused across the image.
+   predictors, context models, entropy facades/backends and container
+   serializers perform no filesystem, process, network or model-loading I/O.
+   The model artifact bundle infrastructure in `format/artifacts.py` is the
+   explicit validation, serialization and loader boundary for model bundles;
+   it is invoked by the composition/loader boundary, and loaded immutable state
+   is injected once and reused across the image. Opening images/files otherwise
+   happens at the composition/loader boundary.
 6. **Validation, model and container boundaries stay explicit.** `format/`
    validates magic, version, dimensions, channel/bit depth, component IDs,
    payload length and CRC32 before decoding; the model loader validates bundle

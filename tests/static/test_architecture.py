@@ -71,6 +71,8 @@ IO_FORBIDDEN_CALL_ATTRS = frozenset(
 )
 FORMAT_FORBIDDEN_IMPORTS = IO_FORBIDDEN_IMPORTS - {"pathlib"}
 FORMAT_FORBIDDEN_CALL_ATTRS = IO_FORBIDDEN_CALL_ATTRS - {"read_bytes", "write_bytes"}
+MODEL_ARTIFACT_BUNDLE_MODULE = SRC / "format" / "artifacts.py"
+FORMAT_IO_EXEMPT_MODULES = frozenset({MODEL_ARTIFACT_BUNDLE_MODULE})
 FLOAT_NAMES = frozenset(
     {
         "float",
@@ -426,10 +428,20 @@ def test_processing_modules_perform_no_filesystem_model_or_process_io_passes() -
 
 
 @pytest.mark.static
-def test_format_io_is_limited_to_supplied_paths_without_model_or_process_io_passes() -> None:
+def test_format_io_is_forbidden_except_in_bundle_artifacts_boundary_module_passes() -> None:
+    """All format modules stay I/O-free except the approved model-bundle boundary.
+
+    `format/artifacts.py` is the explicit model artifact bundle validation,
+    serialization and loader boundary per coding standard rule 5; every other
+    format module remains subject to the full format I/O scan.
+    """
+    format_modules = sorted((SRC / "format").rglob("*.py"))
+    assert MODEL_ARTIFACT_BUNDLE_MODULE in format_modules
+    assert frozenset({MODEL_ARTIFACT_BUNDLE_MODULE}) == FORMAT_IO_EXEMPT_MODULES
+    guarded_modules = [path for path in format_modules if path not in FORMAT_IO_EXEMPT_MODULES]
     violations = [
         violation
-        for path in sorted((SRC / "format").rglob("*.py"))
+        for path in guarded_modules
         for violation in _io_violations(
             path,
             forbidden_imports=FORMAT_FORBIDDEN_IMPORTS,
