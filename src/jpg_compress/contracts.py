@@ -1,10 +1,10 @@
 """Leaf wire-contract enums and strict Pydantic edge schemas.
 
 Implements the untrusted-edge validation boundary of C-ADR-0007 and stable
-component-ID wire contracts of C-ADR-0003, E-ADR-0004 and E-ADR-0005. This
-module imports no other ``jpg_compress`` modules; strict frozen Pydantic models
-validate external JSON, coder metadata and CLI requests only at schema edges,
-never in per-pixel or bitstream hot paths.
+component-ID wire contracts of C-ADR-0003, E-ADR-0003, E-ADR-0004 and
+E-ADR-0005. This module imports no other ``jpg_compress`` modules; strict frozen
+Pydantic models validate external JSON, coder metadata and CLI requests only at
+schema edges, never in per-pixel or bitstream hot paths.
 """
 
 import base64
@@ -131,6 +131,30 @@ class GolombRiceMetadataSchema(StrictContractModel):
             )
         if self.mapper_id is not MapperIdType.ZIGZAG:
             raise ValueError(f"Golomb-Rice metadata mapper_id mismatch: {self.mapper_id.value!r}.")
+        return self
+
+
+class RangeMetadataSchema(StrictContractModel):
+    """Validated adaptive range-coder backend metadata JSON object."""
+
+    version: int = Field(ge=1, le=1)
+    backend_id: EntropyBackendIdType
+    mapper_id: MapperIdType
+    context_count: int = Field(ge=1)
+    alphabet_size: int = Field(ge=1)
+    symbol_count: int = Field(ge=0)
+    range_stream_length: int = Field(ge=0)
+    bypass_stream_length: int = Field(ge=0)
+    bypass_bit_count: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def _validate_fixed_ids(self) -> Self:
+        if self.backend_id is not EntropyBackendIdType.RANGE:
+            raise ValueError(
+                f"Range coder metadata backend_id mismatch: {self.backend_id.value!r}."
+            )
+        if self.mapper_id is not MapperIdType.HYBRID_TOKEN:
+            raise ValueError(f"Range coder metadata mapper_id mismatch: {self.mapper_id.value!r}.")
         return self
 
 

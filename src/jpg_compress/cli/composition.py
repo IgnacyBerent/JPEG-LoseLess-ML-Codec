@@ -23,6 +23,7 @@ from jpg_compress.contracts import (
 from jpg_compress.entropy.base import EntropyCoder
 from jpg_compress.entropy.context import CONTEXT_MODEL_ID
 from jpg_compress.entropy.golomb_rice import GOLOMB_RICE_BACKEND_ID
+from jpg_compress.entropy.range_coder import RANGE_BACKEND_ID
 from jpg_compress.format import ContainerHeader, read_container, write_container
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
 from jpg_compress.predictors.base import Predictor
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 
 WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID,)
 WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
-WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID,)
+WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (GOLOMB_RICE_BACKEND_ID, RANGE_BACKEND_ID)
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,12 +445,23 @@ def _build_entropy(entropy_id: str, context_model: ContextModel) -> EntropyCoder
             f"Entropy coder {str(entropy_id)!r} is not wired; wired entropy IDs: {wired}."
         )
     from jpg_compress.entropy.facade import EntropyCoderFacade  # noqa: PLC0415
-    from jpg_compress.entropy.golomb_rice import GolombRiceBackend  # noqa: PLC0415
-    from jpg_compress.entropy.mappers import ZigzagMapper  # noqa: PLC0415
+
+    if entropy_id == GOLOMB_RICE_BACKEND_ID:
+        from jpg_compress.entropy.golomb_rice import GolombRiceBackend  # noqa: PLC0415
+        from jpg_compress.entropy.mappers import ZigzagMapper  # noqa: PLC0415
+
+        return EntropyCoderFacade(
+            ZigzagMapper(),
+            context_model,
+            GolombRiceBackend(),
+            bias_correction=False,
+        )
+    from jpg_compress.entropy.mappers import HybridTokenMapper  # noqa: PLC0415
+    from jpg_compress.entropy.range_coder import RangeBackend  # noqa: PLC0415
 
     return EntropyCoderFacade(
-        ZigzagMapper(),
+        HybridTokenMapper(),
         context_model,
-        GolombRiceBackend(),
+        RangeBackend(),
         bias_correction=False,
     )

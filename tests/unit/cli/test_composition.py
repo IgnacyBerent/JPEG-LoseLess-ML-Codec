@@ -82,7 +82,7 @@ def test_build_codec_resolves_stage1_components_and_coder_metadata_passes() -> N
         ("unknown", "golomb_rice", "shared_causal", "'unknown' is not a valid PredictorIdType"),
         ("linear", "golomb_rice", "shared_causal", "Predictor 'linear' is not wired in stage 1"),
         ("loco_i", "unknown", "shared_causal", "'unknown' is not a valid EntropyBackendIdType"),
-        ("loco_i", "range", "shared_causal", "Entropy coder 'range' is not wired in stage 1"),
+        ("loco_i", "rans", "shared_causal", "Entropy coder 'rans' is not wired in stage 1"),
         (
             "loco_i",
             "golomb_rice",
@@ -166,9 +166,9 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
         (
             build_container_header(
                 predictor=PredictorIdType.LOCO_I,
-                entropy=EntropyBackendIdType.RANGE,
+                entropy=EntropyBackendIdType.RANS,
             ),
-            "Entropy coder 'range' is not wired in stage 1",
+            "Entropy coder 'rans' is not wired in stage 1",
         ),
         (
             build_container_header(
