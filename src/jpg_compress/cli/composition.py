@@ -35,7 +35,7 @@ from jpg_compress.format import (
     read_container,
     write_container,
 )
-from jpg_compress.format.artifacts import DEFAULT_VERSION, MODELS_DIR_NAME
+from jpg_compress.format.artifacts import DEFAULT_VERSION, METADATA_FILENAME, MODELS_DIR_NAME
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
 from jpg_compress.predictors.base import Predictor
 from jpg_compress.predictors.registry import (
@@ -227,6 +227,22 @@ class CompositionSession:
             model_version=metadata.version,
             model_hash=metadata.bundle_hash,
         )
+
+    def model_artifact_bytes(self, selection: SelectionKey) -> int:
+        """Return total disk size of the loaded model bundle for ``selection``.
+
+        Sums the three per-channel artifact files and ``metadata.json``. Returns
+        0 for model-free or unprepared selections; bundle bytes stay separate
+        from compressed container size (P-ADR-0005).
+        """
+        bundle = self._loaded_bundles.get(selection)
+        if bundle is None:
+            return 0
+        metadata_path = bundle.bundle_dir / METADATA_FILENAME
+        channel_paths = tuple(
+            bundle.bundle_dir / entry.filename for entry in bundle.metadata.channels.values()
+        )
+        return sum(path.stat().st_size for path in (metadata_path, *channel_paths))
 
     def _get_or_build(self, selection: SelectionKey) -> Codec:
         prepared = self._prepared.get(selection)

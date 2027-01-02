@@ -1,8 +1,30 @@
-"""Benchmark orchestration for comparing image codecs.
+"""Benchmark orchestration for comparing external baselines and custom codecs.
 
-Runs the protocol of C-ADR-0005 with one per-run composition session and
-prepared codecs reused sequentially per C-ADR-0008. Setup and container writing
-are excluded from custom-codec timing; reported sizes are full container sizes.
+Runs the full matrix protocol of C-ADR-0005 with one per-run composition session
+and prepared codecs reused sequentially per C-ADR-0008: the six external
+baseline adapters plus the twelve custom combinations of predictors from
+P-ADR-0001 and entropy backends from E-ADR-0001 composed through the
+dependency-injected codec root of C-ADR-0001 and the per-channel model bundles
+of P-ADR-0005 / C-ADR-0006. Custom codec identifiers have the exact format
+``Own/<predictor>/<entropy>`` with stable snake_case wire IDs.
+
+Compressed ``size_bytes`` is always the full produced file size, including
+container magic/header/component IDs/model reference/coder metadata/tables/
+payload length/CRC (never payload-only), and ``model_artifact_bytes`` is
+reported separately from compressed size, ratio and savings. ``size_kb`` is
+``size_bytes / 1024``; ``bits_per_subpixel`` is
+``size_bytes * 8 / (width * height * 3)``; the existing ``bpp`` convention is
+bits per pixel across all three RGB channels
+(``size_bytes * 8 / (width * height)``, i.e. three times bits per subpixel);
+``ratio`` and ``savings_pct`` compare against raw 24-bit RGB
+(``width * height * 3`` bytes).
+
+Timing uses ``time.perf_counter()`` around the actual codec operation only:
+setup, image conversion, container writing/reading and lossless verification
+are excluded for custom combinations. External baselines report their adapter's
+encode time (including the existing zero-time convention for untouched raw/PPM
+and PNG copies); external baselines have no decode adapter, so their
+``decode_time_s`` is blank/NA.
 """
 
 import sys
@@ -10,6 +32,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 import numpy as np
 import pandas as pd
@@ -21,10 +44,24 @@ from jpg_compress.cli.composition import (
 )
 from jpg_compress.codecs import BENCHMARK_CODECS, OWN_CODECS, CodecFn
 from jpg_compress.codecs.codec import Codec, EncodedPayload
-from jpg_compress.codecs.own import OwnCodecSpec, encode_custom
+from jpg_compress.codecs.own import OwnCodecSpec, decode_custom, encode_custom
 from jpg_compress.contracts import BenchmarkRequest
+from jpg_compress.format import read_container
 from jpg_compress.utils.images import get_png_dimensions, png_to_ppm, read_ppm
 from jpg_compress.utils.process import check_dependencies
+
+EXTERNAL_FAMILY: Final = "external"
+CUSTOM_FAMILY: Final = "custom"
+SUMMARY_COLUMNS: Final[tuple[str, ...]] = (
+    "size_kb",
+    "bits_per_subpixel",
+    "bpp",
+    "ratio",
+    "savings_pct",
+    "encode_time_s",
+    "decode_time_s",
+    "model_artifact_bytes",
+)
 
 type CodecRegistryEntry = CodecFn | OwnCodecSpec
 
@@ -36,14 +73,28 @@ class PreparedOwnCodec:
     name: str
     selection: SelectionKey
     codec: Codec
+    model_artifact_bytes: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkRowContext:
+    """Identity and dimensions shared by one benchmark row."""
+
+    file_name: str
+    width: int
+    height: int
+    codec_name: str
+    family: str
+    predictor: str = ""
+    entropy: str = ""
 
 
 def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
     """Run the benchmark matrix over sorted PNG files in the requested folder.
 
     Args:
-        request: Validated benchmark request supplying folder, output CSV path
-            and optional PNG file limit.
+        request: Validated benchmark request supplying folder, output CSV path,
+            optional PNG file limit and model root directory.
 
     Returns:
         DataFrame containing all benchmark rows.
@@ -65,7 +116,7 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
         png_files = png_files[: request.limit]
 
     session = CompositionSession()
-    prepared_own_codecs = prepare_own_codecs(session)
+    prepared_own_codecs = prepare_own_codecs(session, models_root=request.models_root)
 
     all_rows: list[dict[str, object]] = []
     for i, png_path in enumerate(png_files, 1):
@@ -89,13 +140,7 @@ def run_benchmark(request: BenchmarkRequest) -> pd.DataFrame:
     request.out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(request.out, index=False)
 
-    summary = (
-        df.groupby("codec", sort=False)[
-            ["size_kb", "bpp", "ratio", "savings_pct", "time_s", "mp_per_s"]
-        ]
-        .mean()
-        .round(2)
-    )
+    summary = df.groupby("codec", sort=False)[list(SUMMARY_COLUMNS)].mean().round(2)
 
     print("\n=== ŚREDNIE WYNIKI BENCHMARKU ===")
     print(summary.to_string())
@@ -110,6 +155,11 @@ def benchmark_image(
     prepared_own_codecs: tuple[PreparedOwnCodec, ...] | None = None,
 ) -> list[dict[str, object]]:
     """Benchmark every codec on one PNG image and return one row per codec.
+
+    Runs all external baselines first and then every custom combination in
+    deterministic registry order. Each custom combination is encoded, decoded
+    from its written ``.mjc`` container, and verified losslessly against the
+    canonical input pixels; a mismatch raises ``ValueError`` and fails the run.
 
     When ``prepared_own_codecs`` is omitted, a one-shot session prepares custom
     codecs for this call.
@@ -127,67 +177,119 @@ def benchmark_image(
 
     rows: list[dict[str, object]] = []
     for codec_name, encode_fn in BENCHMARK_CODECS.items():
-        out_path, dt = encode_fn(png_path, ppm_path, tmp_dir)
+        out_path, encode_time_s = encode_fn(png_path, ppm_path, tmp_dir)
         rows.append(
             _benchmark_row(
-                png_path.name,
-                width=width,
-                height=height,
-                codec_name=codec_name,
+                BenchmarkRowContext(
+                    file_name=png_path.name,
+                    width=width,
+                    height=height,
+                    codec_name=codec_name,
+                    family=EXTERNAL_FAMILY,
+                ),
                 size_bytes=out_path.stat().st_size,
-                elapsed=dt,
+                encode_time_s=encode_time_s,
+                decode_time_s=None,
+                model_artifact_bytes=0,
             )
         )
 
     if canonical_image is not None:
-        for prepared in own_codecs:
-            out_path = tmp_dir / "out.mjc"
-            dt = encode_custom(
-                canonical_image,
-                out_path,
-                codec=prepared.codec,
-                write_encoded=_output_writer(prepared.selection),
+        rows.extend(
+            _benchmark_custom_row(
+                png_path,
+                canonical_image=canonical_image,
+                tmp_dir=tmp_dir,
+                prepared=prepared,
             )
-            rows.append(
-                _benchmark_row(
-                    png_path.name,
-                    width=width,
-                    height=height,
-                    codec_name=prepared.name,
-                    size_bytes=out_path.stat().st_size,
-                    elapsed=dt,
-                )
-            )
+            for prepared in own_codecs
+        )
 
     return rows
 
 
-def prepare_own_codecs(session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
-    """Resolve and prepare all custom codec configurations in registry order."""
+def prepare_own_codecs(
+    session: CompositionSession,
+    *,
+    models_root: Path | None = None,
+) -> tuple[PreparedOwnCodec, ...]:
+    """Resolve and prepare all custom codec configurations in registry order.
+
+    Args:
+        session: Owning per-run composition session caching prepared codecs.
+        models_root: Optional benchmark model root overriding undefined
+            per-spec roots; an explicit per-spec root takes precedence.
+    """
     prepared: list[PreparedOwnCodec] = []
     for name, spec in OWN_CODECS.items():
+        effective_models_root = spec.models_root if spec.models_root is not None else models_root
         selection = SelectionKey.from_components(
             spec.predictor_id,
             spec.entropy_id,
             spec.context_model_id,
             model=spec.model,
-            models_root=spec.models_root,
+            models_root=effective_models_root,
         )
         codec = session.prepare(
             spec.predictor_id,
             spec.entropy_id,
             spec.context_model_id,
             model=spec.model,
-            models_root=spec.models_root,
+            models_root=effective_models_root,
         )
         prepared.append(
             PreparedOwnCodec(
                 name=name,
                 selection=session.selection_with_model_reference(selection),
                 codec=codec,
+                model_artifact_bytes=session.model_artifact_bytes(selection),
             )
         )
     return tuple(prepared)
+
+
+def _benchmark_custom_row(
+    png_path: Path,
+    *,
+    canonical_image: np.ndarray,
+    tmp_dir: Path,
+    prepared: PreparedOwnCodec,
+) -> dict[str, object]:
+    out_path = tmp_dir / "out.mjc"
+    encode_time_s = encode_custom(
+        canonical_image,
+        out_path,
+        codec=prepared.codec,
+        write_encoded=_output_writer(prepared.selection),
+    )
+    header, payload = read_container(out_path)
+    decoded, decode_time_s = decode_custom(
+        payload,
+        header.coder_metadata,
+        height=header.height,
+        width=header.width,
+        codec=prepared.codec,
+    )
+    if not np.array_equal(decoded, canonical_image):
+        raise ValueError(
+            f"Custom codec {prepared.name!r} failed lossless decode verification "
+            f"for {png_path.name}."
+        )
+    return _benchmark_row(
+        BenchmarkRowContext(
+            file_name=png_path.name,
+            width=int(canonical_image.shape[1]),
+            height=int(canonical_image.shape[0]),
+            codec_name=prepared.name,
+            family=CUSTOM_FAMILY,
+            predictor=prepared.selection.predictor_id.value,
+            entropy=prepared.selection.entropy_id.value,
+        ),
+        size_bytes=out_path.stat().st_size,
+        encode_time_s=encode_time_s,
+        decode_time_s=decode_time_s,
+        model_artifact_bytes=prepared.model_artifact_bytes,
+    )
 
 
 def _output_writer(
@@ -200,29 +302,32 @@ def _output_writer(
 
 
 def _benchmark_row(
-    file_name: str,
+    context: BenchmarkRowContext,
     *,
-    width: int,
-    height: int,
-    codec_name: str,
     size_bytes: int,
-    elapsed: float,
+    encode_time_s: float,
+    decode_time_s: float | None,
+    model_artifact_bytes: int,
 ) -> dict[str, object]:
-    pixels = width * height
+    pixels = context.width * context.height
     raw_bytes = pixels * 3
-    bpp = (size_bytes * 8) / pixels
     return {
-        "file": file_name,
-        "width": width,
-        "height": height,
-        "codec": codec_name,
+        "file": context.file_name,
+        "width": context.width,
+        "height": context.height,
+        "codec": context.codec_name,
+        "family": context.family,
+        "predictor": context.predictor,
+        "entropy": context.entropy,
         "size_bytes": size_bytes,
         "size_kb": round(size_bytes / 1024, 2),
-        "bpp": round(bpp, 3),
+        "bits_per_subpixel": round((size_bytes * 8) / raw_bytes, 3),
+        "bpp": round((size_bytes * 8) / pixels, 3),
         "ratio": round(raw_bytes / size_bytes, 3),
         "savings_pct": round((1 - size_bytes / raw_bytes) * 100, 2),
-        "time_s": round(elapsed, 4),
-        "mp_per_s": round((pixels / 1e6) / elapsed, 2) if elapsed > 0 else None,
+        "encode_time_s": encode_time_s,
+        "decode_time_s": decode_time_s,
+        "model_artifact_bytes": model_artifact_bytes,
     }
 
 
