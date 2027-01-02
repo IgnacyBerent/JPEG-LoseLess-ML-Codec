@@ -266,6 +266,7 @@ class CompressRequest(StrictContractModel):
     predictor: PredictorIdType
     entropy: EntropyBackendIdType
     model_path: Path | None = None
+    models_root: Path = Path("models")
 
 
 class DecompressRequest(StrictContractModel):
@@ -273,6 +274,7 @@ class DecompressRequest(StrictContractModel):
 
     input: Path
     output: Path
+    models_root: Path = Path("models")
 
 
 class BenchmarkRequest(StrictContractModel):
