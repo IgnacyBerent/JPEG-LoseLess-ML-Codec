@@ -249,7 +249,25 @@ def test_cli_request_schemas_validate_ids_limit_and_paths_passes() -> None:
     )
     assert compress.predictor is PredictorIdType.LOCO_I
     assert compress.entropy is EntropyBackendIdType.RANS
-    assert DecompressRequest(input=folder, output=output).input == folder
+    assert compress.models_root == Path("models")
+    decompress = DecompressRequest(input=folder, output=output)
+    assert decompress.input == folder
+    assert decompress.models_root == Path("models")
+    models_root = Path("custom-models")
+    assert (
+        CompressRequest(
+            input=folder,
+            output=output,
+            predictor=PredictorIdType.LOCO_I,
+            entropy=EntropyBackendIdType.RANS,
+            models_root=models_root,
+        ).models_root
+        == models_root
+    )
+    assert (
+        DecompressRequest(input=folder, output=output, models_root=models_root).models_root
+        == models_root
+    )
 
 
 @pytest.mark.parametrize(
