@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0012](T-0012-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
-| [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests |
 | [T-0013](T-0013-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
 | [T-0013-T](T-0013-T-linear-ridge-predictor.md) | Tests for context-conditioned linear/ridge predictor | tests |
 | [T-0014](T-0014-training-evaluation-pipeline.md) | Linear training and evaluation pipeline | implementation |
