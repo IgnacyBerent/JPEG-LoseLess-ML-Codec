@@ -4,7 +4,7 @@ Resolves stable IDs once into a cached ``Codec`` per immutable
 :class:`SelectionKey`, owned by one CLI command or benchmark run and reused
 sequentially across streams (C-ADR-0001, C-ADR-0002, C-ADR-0003, C-ADR-0004,
 C-ADR-0005, C-ADR-0006, C-ADR-0007, C-ADR-0008, E-ADR-0001, E-ADR-0004,
-P-ADR-0001, P-ADR-0002, P-ADR-0005, P-ADR-0006).
+P-ADR-0001, P-ADR-0002, P-ADR-0003, P-ADR-0005, P-ADR-0006).
 Container validation stays in the format layer; image validation stays at the
 codec boundary.
 """
@@ -39,6 +39,7 @@ from jpg_compress.format.artifacts import DEFAULT_VERSION, MODELS_DIR_NAME
 from jpg_compress.format.container import CONTEXT_MODEL_IDS, ENTROPY_IDS
 from jpg_compress.predictors.base import Predictor
 from jpg_compress.predictors.registry import (
+    GBDT_ID,
     LINEAR_ID,
     LOCO_I_ID,
     get_predictor_descriptor,
@@ -49,7 +50,7 @@ from jpg_compress.utils.pixels import CHANNEL_COUNT, DEFAULT_BIT_DEPTH, validate
 if TYPE_CHECKING:
     from jpg_compress.entropy.context import ContextModel
 
-WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID, LINEAR_ID)
+WIRED_PREDICTOR_IDS: Final[tuple[str, ...]] = (LOCO_I_ID, LINEAR_ID, GBDT_ID)
 WIRED_CONTEXT_MODEL_IDS: Final[tuple[str, ...]] = (CONTEXT_MODEL_ID,)
 WIRED_ENTROPY_IDS: Final[tuple[str, ...]] = (
     GOLOMB_RICE_BACKEND_ID,

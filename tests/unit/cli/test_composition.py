@@ -110,7 +110,12 @@ def test_build_codec_resolves_rans_components_and_roundtrips_passes() -> None:
     ("predictor_id", "entropy_id", "context_model_id", "message"),
     [
         ("unknown", "golomb_rice", "shared_causal", "'unknown' is not a valid PredictorIdType"),
-        ("gbdt", "golomb_rice", "shared_causal", "Predictor 'gbdt' is not wired in stage 1"),
+        (
+            "masked_cnn",
+            "golomb_rice",
+            "shared_causal",
+            "Predictor 'masked_cnn' is not wired in stage 1",
+        ),
         ("loco_i", "unknown", "shared_causal", "'unknown' is not a valid EntropyBackendIdType"),
         (
             "loco_i",
@@ -186,10 +191,10 @@ def test_build_codec_rejects_explicit_model_model_root_and_selection_reference_f
     [
         (
             build_container_header(
-                predictor=PredictorIdType.GBDT,
+                predictor=PredictorIdType.MASKED_CNN,
                 entropy=EntropyBackendIdType.GOLOMB_RICE,
             ),
-            "Predictor 'gbdt' is not wired in stage 1",
+            "Predictor 'masked_cnn' is not wired in stage 1",
         ),
         (
             build_container_header(
