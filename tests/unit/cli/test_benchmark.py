@@ -7,7 +7,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from jpg_compress.cli import benchmark as benchmark_module
+from jpg_compress.cli import benchmark as benchmark_module, composition as composition_module
 from jpg_compress.cli.benchmark import CODECS, PreparedOwnCodec, prepare_own_codecs
 from jpg_compress.cli.composition import CompositionSession, SelectionKey, decode_image
 from jpg_compress.cli.main import build_parser
@@ -17,10 +17,11 @@ from jpg_compress.contracts import (
     BenchmarkRequest,
     ContextModelIdType,
     EntropyBackendIdType,
+    ModelBundleMetadataSchema,
     PredictorIdType,
 )
 from jpg_compress.format import read_container
-from tests.factories import DEFAULT_SEED, build_image
+from tests.factories import DEFAULT_SEED, build_image, write_linear_bundle
 
 EXTERNAL_CODECS = [
     "Raw (PPM)",
@@ -30,6 +31,17 @@ EXTERNAL_CODECS = [
     "LJPEG (p4)",
     "JPEG-LS",
 ]
+
+
+@pytest.fixture(autouse=True)
+def tiny_linear_models(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> ModelBundleMetadataSchema:
+    models_root = tmp_path / "models"
+    _, metadata = write_linear_bundle(models_root)
+    monkeypatch.setattr(composition_module, "MODELS_DIR_NAME", str(models_root))
+    return metadata
 
 
 class _RecordingSession(CompositionSession):
@@ -84,22 +96,31 @@ def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> N
         "Own/loco_i/golomb_rice",
         "Own/loco_i/range",
         "Own/loco_i/rans",
+        "Own/linear/golomb_rice",
+        "Own/linear/range",
+        "Own/linear/rans",
     ]
     assert list(CODECS) == [
         *EXTERNAL_CODECS,
         "Own/loco_i/golomb_rice",
         "Own/loco_i/range",
         "Own/loco_i/rans",
+        "Own/linear/golomb_rice",
+        "Own/linear/range",
+        "Own/linear/rans",
     ]
-    expected_entropies = {
-        "Own/loco_i/golomb_rice": EntropyBackendIdType.GOLOMB_RICE,
-        "Own/loco_i/range": EntropyBackendIdType.RANGE,
-        "Own/loco_i/rans": EntropyBackendIdType.RANS,
+    expected_specs = {
+        "Own/loco_i/golomb_rice": (PredictorIdType.LOCO_I, EntropyBackendIdType.GOLOMB_RICE),
+        "Own/loco_i/range": (PredictorIdType.LOCO_I, EntropyBackendIdType.RANGE),
+        "Own/loco_i/rans": (PredictorIdType.LOCO_I, EntropyBackendIdType.RANS),
+        "Own/linear/golomb_rice": (PredictorIdType.LINEAR, EntropyBackendIdType.GOLOMB_RICE),
+        "Own/linear/range": (PredictorIdType.LINEAR, EntropyBackendIdType.RANGE),
+        "Own/linear/rans": (PredictorIdType.LINEAR, EntropyBackendIdType.RANS),
     }
-    for name, entropy_id in expected_entropies.items():
+    for name, (predictor_id, entropy_id) in expected_specs.items():
         spec = OWN_CODECS[name]
         assert isinstance(spec, OwnCodecSpec)
-        assert spec.predictor_id is PredictorIdType.LOCO_I
+        assert spec.predictor_id is predictor_id
         assert spec.entropy_id is entropy_id
         assert spec.context_model_id is ContextModelIdType.SHARED_CAUSAL
         assert (spec.model, spec.models_root) == (None, None)
@@ -236,13 +257,23 @@ def test_encode_custom_times_only_codec_encode_and_writes_outside_timer_passes(
 
 @pytest.mark.parametrize("mode", ["own", "external-only"], ids=["own", "external-only"])
 def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_passes(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mode: str
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    mode: str,
+    tiny_linear_models: ModelBundleMetadataSchema,
 ) -> None:
     image = build_image(height=2, width=3, seed=DEFAULT_SEED)
     png_path = tmp_path / "input.png"
     if mode == "own":
         session = CompositionSession()
-        prepared = prepare_own_codecs(session)
+        prepared = tuple(
+            PreparedOwnCodec(
+                name=entry.name,
+                selection=session.selection_with_model_reference(entry.selection),
+                codec=entry.codec,
+            )
+            for entry in prepare_own_codecs(session)
+        )
 
         def fail_if_reprepared(_session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
             raise AssertionError("prepared custom codecs must be reused")
@@ -265,7 +296,8 @@ def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_pas
     rows = benchmark_module.benchmark_image(png_path, tmp_path, prepared_own_codecs=prepared)
 
     if mode == "own":
-        assert len(rows) == len(prepared) == 3
+        assert [entry.name for entry in prepared] == list(OWN_CODECS)
+        assert len(rows) == len(prepared) == len(OWN_CODECS)
         output_path = tmp_path / "out.mjc"
         for row, prepared_entry in zip(rows, prepared, strict=True):
             assert row["codec"] == prepared_entry.name
@@ -274,8 +306,12 @@ def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_pas
             assert cast(float, row["time_s"]) >= 0.0
         header, _ = read_container(output_path)
         assert (header.width, header.height) == (3, 2)
-        assert (header.predictor, header.entropy) == ("loco_i", "rans")
-        assert header.model_id is None
+        assert (header.predictor, header.entropy) == ("linear", "rans")
+        assert (header.model_id, header.model_version, header.model_hash) == (
+            "linear",
+            "v1",
+            tiny_linear_models.bundle_hash,
+        )
         np.testing.assert_array_equal(decode_image(output_path), image)
     else:
         assert len(rows) == 1
