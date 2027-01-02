@@ -403,7 +403,7 @@ def test_shared_causal_helpers_live_only_in_utils_and_context_imports_them_passe
 
     context_tree = parse_module(SRC / "entropy" / "context.py")
     assert imported_names_from(context_tree, "jpg_compress.utils.pixels") >= {
-        "extract_causal_neighborhood",
+        "extract_causal_quad",
         "extract_causal_plane",
     }
 

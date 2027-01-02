@@ -3,24 +3,12 @@ import json
 import re
 from collections import deque
 from collections.abc import Callable, Iterable
-from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import numpy as np
 import pytest
 
-from jpg_compress.entropy import (
-    EntropyBackend,
-    EntropyCoder,
-    EntropyCoderFacade,
-    PublicContextModelAdapter,
-    PublicEntropyBackendAdapter,
-    PublicResidualMapperAdapter,
-    ResidualMapper,
-    TrustedContextModel,
-    TrustedEntropyBackend,
-    TrustedResidualMapper,
-)
+from jpg_compress.entropy import EntropyCoder, EntropyCoderFacade
 from jpg_compress.entropy.context import (
     BIAS_RESCALE_THRESHOLD,
     CONTEXT_COUNT,
@@ -122,12 +110,6 @@ class _RecordingBackend:
         self.events.append(("decode_bypass", nbits))
         return self._decode_bypass_values.popleft()
 
-    def encode_symbol_trusted(self, symbol: int, context: int) -> None:
-        self.encode_symbol(symbol, context)
-
-    def decode_symbol_trusted(self, context: int) -> int:
-        return self.decode_symbol(context)
-
 
 class _RecordingMapper:
     def __init__(
@@ -149,89 +131,6 @@ class _RecordingMapper:
 
     def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
         return self._decode(symbol, sign, mantissa)
-
-
-class _PublicOnlyMapper:
-    def __init__(self, mapper: ZigzagMapper | HybridTokenMapper) -> None:
-        self._mapper = mapper
-
-    @property
-    def mapper_id(self) -> str:
-        return self._mapper.mapper_id
-
-    def encode(self, residual: int) -> object:
-        return self._mapper.encode(residual)
-
-    def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
-        if isinstance(self._mapper, ZigzagMapper):
-            return self._mapper.decode(symbol)
-        return self._mapper.decode(symbol, sign, mantissa)
-
-
-class _PublicOnlyGolombRiceBackend:
-    def __init__(self) -> None:
-        self._backend = GolombRiceBackend()
-        self.backend_id = self._backend.backend_id
-        self.mapper_id = self._backend.mapper_id
-
-    def start_encoder(self, context_count: int, alphabet_size: int) -> None:
-        self._backend.start_encoder(context_count, alphabet_size)
-
-    def encode_symbol(self, symbol: int, context: int) -> None:
-        self._backend.encode_symbol(symbol, context)
-
-    def encode_bypass(self, value: int, nbits: int) -> None:
-        self._backend.encode_bypass(value, nbits)
-
-    def finish(self) -> tuple[bytes, bytes]:
-        return self._backend.finish()
-
-    def start_decoder(self, coder_metadata: bytes, payload: bytes) -> None:
-        self._backend.start_decoder(coder_metadata, payload)
-
-    def decode_symbol(self, context: int) -> int:
-        return self._backend.decode_symbol(context)
-
-    def decode_bypass(self, nbits: int) -> int:
-        return self._backend.decode_bypass(nbits)
-
-
-class _PublicOnlyContextModel:
-    def __init__(self, model: ContextModel) -> None:
-        self._model = model
-
-    @property
-    def context_model_id(self) -> str:
-        return self._model.context_model_id
-
-    @property
-    def context_count(self) -> int:
-        return self._model.context_count
-
-    @property
-    def bias_correction_enabled(self) -> bool:
-        return self._model.bias_correction_enabled
-
-    def reset_bias(self) -> None:
-        self._model.reset_bias()
-
-    def context_at(
-        self,
-        buffer: np.ndarray,
-        cursor: Cursor,
-        *,
-        bit_depth: int = 8,
-    ) -> int:
-        return self._model.context_at(buffer, cursor, bit_depth=bit_depth)
-
-    def apply_bias(self, raw_residual: int, context: int) -> int:
-        return self._model.apply_bias(raw_residual, context)
-
-    def remove_bias(self, adjusted_residual: int, context: int) -> int:
-        return self._model.remove_bias(adjusted_residual, context)
-
-    def update_bias(self, raw_residual: int, context: int) -> None:
-        self._model.update_bias(raw_residual, context)
 
 
 class _BiasRecordingContextModel(ContextModel):
@@ -273,11 +172,53 @@ class _StaticHybridMapper:
     def decode(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
         return HybridTokenMapper().decode(symbol, sign, mantissa)
 
-    def encode_trusted(self, _residual: int) -> HybridToken:
-        return HybridToken(self._token, self._sign, self._mantissa)
 
-    def decode_trusted(self, symbol: int, sign: int = 0, mantissa: int = 0) -> int:
-        return HybridTokenMapper().decode(symbol, sign, mantissa)
+class _StubContextModel:
+    def __init__(
+        self,
+        *,
+        context_model_id: object = CONTEXT_MODEL_ID,
+        context_count: object = 3,
+        bias_correction_enabled: object = False,
+    ) -> None:
+        self._context_model_id: Any = context_model_id
+        self._context_count: Any = context_count
+        self._bias_correction_enabled: Any = bias_correction_enabled
+
+    @property
+    def context_model_id(self) -> Any:
+        return self._context_model_id
+
+    @property
+    def context_count(self) -> Any:
+        return self._context_count
+
+    @property
+    def bias_correction_enabled(self) -> Any:
+        return self._bias_correction_enabled
+
+    def context_at(
+        self,
+        buffer: np.ndarray,
+        cursor: Cursor,
+        *,
+        bit_depth: int = 8,
+    ) -> int:
+        return compute_context(buffer, cursor, bit_depth=bit_depth)
+
+    def reset_bias(self) -> None:
+        return None
+
+    def apply_bias(self, raw_residual: int, context: int) -> int:
+        _ = context
+        return raw_residual
+
+    def remove_bias(self, adjusted_residual: int, context: int) -> int:
+        _ = context
+        return adjusted_residual
+
+    def update_bias(self, raw_residual: int, context: int) -> None:
+        _ = raw_residual, context
 
 
 def _real_facade(*, bias_correction: bool | None = None) -> EntropyCoderFacade:
@@ -295,12 +236,23 @@ def _stub_context_attrs(
     context_model_id: object = CONTEXT_MODEL_ID,
     context_count: object = 3,
     bias_correction_enabled: object = False,
-) -> SimpleNamespace:
-    return SimpleNamespace(
+) -> _StubContextModel:
+    return _StubContextModel(
         context_model_id=context_model_id,
         context_count=context_count,
         bias_correction_enabled=bias_correction_enabled,
-        reset_bias=lambda: None,
+    )
+
+
+def _identity_decode(symbol: int, _sign: int = 0, _mantissa: int = 0) -> int:
+    return symbol
+
+
+def _stub_mapper(mapper_id: object) -> _RecordingMapper:
+    return _RecordingMapper(
+        cast(str, mapper_id),
+        lambda _residual: 0,
+        _identity_decode,
     )
 
 
@@ -329,34 +281,6 @@ def _decode_facade(
     facade.start_decoder(payload, metadata)
     return [
         facade.decode_residual(buffer, channel, row, col)
-        for channel, row, col in iter_traversal(height, width)
-    ]
-
-
-def _encode_facade_trusted(
-    facade: EntropyCoderFacade,
-    residuals: list[int],
-    buffer: np.ndarray,
-) -> tuple[bytes, bytes]:
-    height, width = buffer.shape[0], buffer.shape[1]
-    cursors = list(iter_traversal(height, width))
-    facade.begin_encoder()
-    for (channel, row, col), residual in zip(cursors, residuals, strict=True):
-        facade.encode_residual_trusted(residual, buffer, channel, row, col)
-    payload = facade.finish()
-    return payload, facade.export_coder_metadata()
-
-
-def _decode_facade_trusted(
-    facade: EntropyCoderFacade,
-    payload: bytes,
-    metadata: bytes,
-    buffer: np.ndarray,
-) -> list[int]:
-    height, width = buffer.shape[0], buffer.shape[1]
-    facade.start_decoder(payload, metadata)
-    return [
-        facade.decode_residual_trusted(buffer, channel, row, col)
         for channel, row, col in iter_traversal(height, width)
     ]
 
@@ -435,13 +359,8 @@ def test_facade_accepts_compatible_components_and_starts_encoder_with_expected_a
     expected_alphabet: int,
 ) -> None:
     enabled = bool(bias_enabled)
-    context = PublicContextModelAdapter(
-        cast(
-            ContextModel,
-            _stub_context_attrs(context_count=context_count, bias_correction_enabled=enabled),
-        )
-    )
-    mapper = PublicResidualMapperAdapter(cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id)))
+    context = _stub_context_attrs(context_count=context_count, bias_correction_enabled=enabled)
+    mapper = _stub_mapper(mapper_id)
     backend = _RecordingBackend(backend_id, backend_mapper_id)
     facade = EntropyCoderFacade(mapper, context, backend, bias_correction=enabled)
     facade.begin_encoder()
@@ -469,144 +388,81 @@ def test_facade_accepts_compatible_components_and_starts_encoder_with_expected_a
 def test_facade_rejects_incompatible_backend_mapper_composition_fails(
     mapper_id: str, backend_id: str, backend_mapper_id: str, message: str
 ) -> None:
-    mapper = PublicResidualMapperAdapter(cast(ResidualMapper, SimpleNamespace(mapper_id=mapper_id)))
+    mapper = _stub_mapper(mapper_id)
     backend = _RecordingBackend(backend_id, backend_mapper_id)
-    context = PublicContextModelAdapter(cast(ContextModel, _stub_context_attrs()))
+    context = _stub_context_attrs()
     with pytest.raises(ValueError, match=re.escape(message)):
         EntropyCoderFacade(mapper, context, backend)
 
 
 def test_facade_rejects_invalid_component_ids_and_bias_configuration_fails() -> None:
     defaults = {
-        "mapper": SimpleNamespace(mapper_id=ZIGZAG_MAPPER_ID),
+        "mapper": _stub_mapper(ZIGZAG_MAPPER_ID),
         "backend": _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID),
         "context": _stub_context_attrs(),
     }
-    component_cases = [
+    component_cases: list[tuple[dict[str, object], str]] = [
         (
-            {"mapper": SimpleNamespace()},
-            "Residual mapper is missing stable wire ID attribute 'mapper_id'",
+            {"mapper": _stub_mapper("bogus")},
+            "Unknown residual mapper ID 'bogus'",
         ),
         (
-            {"mapper": SimpleNamespace(mapper_id="")},
-            "Residual mapper mapper_id must be a non-empty stable wire ID string",
-        ),
-        ({"mapper": SimpleNamespace(mapper_id="bogus")}, "Unknown residual mapper ID 'bogus'"),
-        (
-            {"backend": SimpleNamespace(mapper_id=ZIGZAG_MAPPER_ID)},
-            "Entropy backend is missing stable wire ID attribute 'backend_id'",
-        ),
-        (
-            {"backend": SimpleNamespace(backend_id=GOLOMB_RICE_BACKEND_ID)},
-            "Entropy backend is missing stable wire ID attribute 'mapper_id'",
-        ),
-        (
-            {"backend": SimpleNamespace(backend_id="", mapper_id=ZIGZAG_MAPPER_ID)},
-            "Entropy backend backend_id must be a non-empty stable wire ID string",
-        ),
-        (
-            {"backend": SimpleNamespace(backend_id="bogus", mapper_id=ZIGZAG_MAPPER_ID)},
+            {"backend": _RecordingBackend("bogus", ZIGZAG_MAPPER_ID)},
             "Unknown entropy backend ID 'bogus'",
         ),
         (
-            {"backend": SimpleNamespace(backend_id="range", mapper_id="bogus")},
+            {"backend": _RecordingBackend("range", "bogus")},
             "Entropy backend 'range' declares unknown mapper ID 'bogus'",
         ),
         (
-            {"context": SimpleNamespace(context_count=3)},
-            "Context model is missing stable wire ID attribute 'context_model_id'",
-        ),
-        (
-            {"context": SimpleNamespace(context_model_id="", context_count=3)},
-            "Context model context_model_id must be a non-empty stable wire ID string",
-        ),
-        (
-            {"context": SimpleNamespace(context_model_id="bogus", context_count=3)},
+            {"context": _stub_context_attrs(context_model_id="bogus")},
             "Unknown context model ID 'bogus'",
-        ),
-        (
-            {"context": SimpleNamespace(context_model_id=CONTEXT_MODEL_ID)},
-            "Context model is missing positive integer context_count",
         ),
         (
             {"context": _stub_context_attrs(context_count=0)},
             "Context model context_count must be positive",
-        ),
-        (
-            {"context": _stub_context_attrs(context_count=True)},
-            "Context model context_count must be a positive integer",
-        ),
-        (
-            {"context": _stub_context_attrs(context_count="27")},
-            "Context model context_count must be a positive integer",
         ),
     ]
     for overrides, message in component_cases:
         values = {**defaults, **overrides}
         with pytest.raises(ValueError, match=re.escape(message)):
             EntropyCoderFacade(
-                PublicResidualMapperAdapter(cast(ResidualMapper, values["mapper"])),
-                PublicContextModelAdapter(cast(ContextModel, values["context"])),
-                PublicEntropyBackendAdapter(cast(EntropyBackend, values["backend"])),
+                cast(Any, values["mapper"]),
+                cast(Any, values["context"]),
+                cast(Any, values["backend"]),
             )
 
     bias_cases = [
         (
-            {
-                "context_model_id": CONTEXT_MODEL_ID,
-                "context_count": 3,
-                "bias_correction_enabled": False,
-            },
+            _stub_context_attrs(bias_correction_enabled=False),
             True,
             ValueError,
             "does not match injected context model",
         ),
         (
-            {
-                "context_model_id": CONTEXT_MODEL_ID,
-                "context_count": 3,
-                "bias_correction_enabled": True,
-            },
+            _stub_context_attrs(bias_correction_enabled=True),
             False,
             ValueError,
             "does not match injected context model",
         ),
         (
-            {
-                "context_model_id": CONTEXT_MODEL_ID,
-                "context_count": 3,
-                "bias_correction_enabled": "yes",
-            },
-            None,
-            ValueError,
-            "bias_correction_enabled must be a boolean",
-        ),
-        (
-            {
-                "context_model_id": CONTEXT_MODEL_ID,
-                "context_count": 3,
-                "bias_correction_enabled": False,
-            },
+            _stub_context_attrs(bias_correction_enabled=False),
             1,
             TypeError,
             "bias_correction must be a boolean or None",
         ),
         (
-            {
-                "context_model_id": CONTEXT_MODEL_ID,
-                "context_count": 3,
-                "bias_correction_enabled": False,
-            },
+            _stub_context_attrs(bias_correction_enabled=False),
             "true",
             TypeError,
             "bias_correction must be a boolean or None",
         ),
     ]
-    for attrs, bias_arg, error, message in bias_cases:
+    for context, bias_arg, error, message in bias_cases:
         with pytest.raises(error, match=re.escape(message)):
             EntropyCoderFacade(
                 ZigzagMapper(),
-                PublicContextModelAdapter(cast(ContextModel, SimpleNamespace(**attrs))),
+                context,
                 _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID),
                 bias_correction=cast(bool | None, bias_arg),
             )
@@ -627,14 +483,9 @@ def test_facade_resolves_bias_correction_from_context_model_passes(
 ) -> None:
     expected_flag = bool(expected)
     model_enabled = bool(model_flag)
-    context = PublicContextModelAdapter(
-        cast(
-            ContextModel,
-            _stub_context_attrs(
-                context_count=CONTEXT_COUNT,
-                bias_correction_enabled=model_enabled,
-            ),
-        )
+    context = _stub_context_attrs(
+        context_count=CONTEXT_COUNT,
+        bias_correction_enabled=model_enabled,
     )
     backend = _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID)
     facade = EntropyCoderFacade(
@@ -737,7 +588,7 @@ def test_facade_decodes_residual_through_injected_components_passes(
     assert backend.events == expected_events
 
 
-def test_facade_streaming_roundtrip_metadata_and_trusted_parity_passes() -> None:
+def test_facade_streaming_roundtrip_and_metadata_characterization_passes() -> None:
     height, width = 4, 5
     actual = build_image(height=height, width=width, seed=DEFAULT_SEED)
     encoder_buffer = np.zeros_like(actual)
@@ -837,9 +688,7 @@ def _hybrid_decode_streams(tokens: list[HybridToken]) -> tuple[list[int], list[i
 
 
 @pytest.mark.parametrize("case", ["zigzag", "zigzag-bias"], ids=["zigzag", "zigzag-bias"])
-def test_facade_zigzag_trusted_paths_match_public_methods_and_explicit_adapters_passes(
-    case: str,
-) -> None:
+def test_facade_zigzag_roundtrip_with_and_without_bias_passes(case: str) -> None:
     buffer = build_image(height=2, width=3, seed=DEFAULT_SEED)
     bias_correction = case == "zigzag-bias"
     residuals = [
@@ -848,38 +697,23 @@ def test_facade_zigzag_trusted_paths_match_public_methods_and_explicit_adapters_
             shape=(18,), seed=DEFAULT_SEED, low=-MAX_RESIDUAL, high=MAX_RESIDUAL
         )
     ]
-    trusted = EntropyCoderFacade(
+    encoder = EntropyCoderFacade(
         ZigzagMapper(),
         ContextModel(bias_correction=bias_correction),
         GolombRiceBackend(),
         bias_correction=bias_correction,
     )
-    public = EntropyCoderFacade(
+    decoder = EntropyCoderFacade(
         ZigzagMapper(),
         ContextModel(bias_correction=bias_correction),
         GolombRiceBackend(),
         bias_correction=bias_correction,
     )
-    adapted = EntropyCoderFacade(
-        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper()))),
-        PublicContextModelAdapter(
-            cast(
-                ContextModel, _PublicOnlyContextModel(ContextModel(bias_correction=bias_correction))
-            )
-        ),
-        PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend())),
-        bias_correction=bias_correction,
-    )
-    public_result = _encode_facade(public, residuals, buffer)
-    trusted_result = _encode_facade_trusted(trusted, residuals, buffer)
-    adapted_result = _encode_facade_trusted(adapted, residuals, buffer)
-    assert public_result == trusted_result == adapted_result
-    assert _decode_facade(public, *public_result, buffer) == residuals
-    assert _decode_facade_trusted(trusted, *trusted_result, buffer) == residuals
-    assert _decode_facade_trusted(adapted, *adapted_result, buffer) == residuals
+    result = _encode_facade(encoder, residuals, buffer)
+    assert _decode_facade(decoder, *result, buffer) == residuals
 
 
-def test_facade_hybrid_trusted_paths_match_public_and_explicit_adapter_emissions_passes() -> None:
+def test_facade_hybrid_emissions_follow_mapper_and_backend_protocol_passes() -> None:
     buffer = build_image(height=2, width=3, seed=DEFAULT_SEED)
     residuals = [0, 1, -1, 3, -3, -255, 255, -128, 127, 2, -2, 4, -4, 64, -64, 5, -5, 0]
     mapper = HybridTokenMapper()
@@ -887,122 +721,34 @@ def test_facade_hybrid_trusted_paths_match_public_and_explicit_adapter_emissions
     assert HybridToken(1, 0, 0) in tokens
     assert HybridToken(1, 1, 0) in tokens
     assert HybridToken(2, 1, 1) in tokens
-    trusted_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    public_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    adapted_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    trusted = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), trusted_backend)
-    public = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), public_backend)
-    adapted = EntropyCoderFacade(
-        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))),
-        PublicContextModelAdapter(cast(ContextModel, _PublicOnlyContextModel(ContextModel()))),
-        PublicEntropyBackendAdapter(cast(EntropyBackend, adapted_backend)),
-    )
-    public_result = _encode_facade(public, residuals, buffer)
-    trusted_result = _encode_facade_trusted(trusted, residuals, buffer)
-    adapted_result = _encode_facade_trusted(adapted, residuals, buffer)
-    assert public_result == trusted_result == adapted_result
-    expected_encode = _expected_hybrid_encode_events(buffer, tokens)
-    for backend in (trusted_backend, public_backend, adapted_backend):
-        assert [
-            event for event in backend.events if event[0] in {"encode_symbol", "encode_bypass"}
-        ] == expected_encode
+    encode_backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
+    encoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), encode_backend)
+    encoded = _encode_facade(encoder, residuals, buffer)
+    assert [
+        event for event in encode_backend.events if event[0] in {"encode_symbol", "encode_bypass"}
+    ] == _expected_hybrid_encode_events(buffer, tokens)
 
     decode_symbols, decode_bypass_values = _hybrid_decode_streams(tokens)
-    decode_backends = [
-        _RecordingBackend(
-            RANGE_BACKEND_ID,
-            HYBRID_TOKEN_MAPPER_ID,
-            decode_symbols=list(decode_symbols),
-            decode_bypass_values=list(decode_bypass_values),
-        )
-        for _ in range(3)
-    ]
-    public_decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), decode_backends[0])
-    trusted_decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), decode_backends[1])
-    adapted_decoder = EntropyCoderFacade(
-        PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))),
-        PublicContextModelAdapter(cast(ContextModel, _PublicOnlyContextModel(ContextModel()))),
-        PublicEntropyBackendAdapter(cast(EntropyBackend, decode_backends[2])),
+    decode_backend = _RecordingBackend(
+        RANGE_BACKEND_ID,
+        HYBRID_TOKEN_MAPPER_ID,
+        decode_symbols=list(decode_symbols),
+        decode_bypass_values=list(decode_bypass_values),
     )
-    assert _decode_facade(public_decoder, *public_result, buffer) == residuals
-    assert _decode_facade_trusted(trusted_decoder, *trusted_result, buffer) == residuals
-    assert _decode_facade_trusted(adapted_decoder, *adapted_result, buffer) == residuals
-    expected_decode = _expected_hybrid_decode_events(buffer, tokens)
-    for backend in decode_backends:
-        assert [
-            event for event in backend.events if event[0] in {"decode_symbol", "decode_bypass"}
-        ] == expected_decode
+    decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), decode_backend)
+    assert _decode_facade(decoder, *encoded, buffer) == residuals
+    assert [
+        event for event in decode_backend.events if event[0] in {"decode_symbol", "decode_bypass"}
+    ] == _expected_hybrid_decode_events(buffer, tokens)
 
 
-def test_explicit_public_mapper_and_context_adapters_delegate_to_validated_methods_passes() -> None:
-    zigzag = PublicResidualMapperAdapter(cast(ResidualMapper, _PublicOnlyMapper(ZigzagMapper())))
-    assert isinstance(zigzag, TrustedResidualMapper)
-    assert zigzag.mapper_id == ZIGZAG_MAPPER_ID
-    assert zigzag.encode(-3) == zigzag.encode_trusted(-3) == 5
-    assert zigzag.decode(5) == zigzag.decode_trusted(5) == -3
-
-    hybrid = PublicResidualMapperAdapter(
-        cast(ResidualMapper, _PublicOnlyMapper(HybridTokenMapper()))
-    )
-    assert hybrid.mapper_id == HYBRID_TOKEN_MAPPER_ID
-    assert hybrid.encode(-255) == hybrid.encode_trusted(-255) == HybridToken(8, 1, 127)
-    assert hybrid.decode(8, 1, 127) == hybrid.decode_trusted(8, 1, 127) == -255
-    with pytest.raises(ValueError, match=r"Hybrid token residual must be in \[-255, 255\]"):
-        hybrid.encode_trusted(1000)
-
-    cursor: Cursor = (1, 2, 3)
-    buffer = build_image(height=3, width=4, seed=DEFAULT_SEED)
-    expected_context = compute_context(buffer, cursor)
-    model = ContextModel(bias_correction=True)
-    context = PublicContextModelAdapter(_PublicOnlyContextModel(model))
-    assert isinstance(context, TrustedContextModel)
-    assert context.context_model_id == CONTEXT_MODEL_ID
-    assert context.context_count == CONTEXT_COUNT
-    assert context.bias_correction_enabled is True
-    assert context.context_at(buffer, cursor) == expected_context
-    assert context.context_at_trusted(buffer, cursor) == expected_context
-    context.update_bias(-10, expected_context)
-    assert context.apply_bias(5, expected_context) == 15
-    assert context.remove_bias(1, expected_context) == -9
-    context.reset_bias()
-    assert model.bias_count(expected_context) == 0
-    assert model.bias_sum(expected_context) == 0
-    with pytest.raises(ValueError, match=r"outside a 3x4 image"):
-        context.context_at(buffer, (0, 3, 0))
-    with pytest.raises(ValueError, match=r"outside a 3x4 image"):
-        context.context_at_trusted(buffer, (0, 3, 0))
-
-
-def test_explicit_public_backend_adapter_delegates_to_validated_methods_passes() -> None:
-    backend = PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend()))
-    assert isinstance(backend, TrustedEntropyBackend)
-    assert backend.backend_id == GOLOMB_RICE_BACKEND_ID
-    assert backend.mapper_id == ZIGZAG_MAPPER_ID
-    backend.start_encoder(context_count=2, alphabet_size=16)
-    backend.encode_symbol(3, 0)
-    backend.encode_symbol_trusted(5, 1)
-    with pytest.raises(ValueError, match=r"Symbol must be in \[0, 15\]"):
-        backend.encode_symbol_trusted(16, 0)
-    with pytest.raises(NotImplementedError, match="encode_bypass"):
-        backend.encode_bypass(1, 1)
-    metadata, payload = backend.finish()
-    decoder = PublicEntropyBackendAdapter(cast(EntropyBackend, _PublicOnlyGolombRiceBackend()))
-    decoder.start_decoder(metadata, payload)
-    assert decoder.decode_symbol(0) == 3
-    assert decoder.decode_symbol_trusted(1) == 5
-    with pytest.raises(ValueError, match=r"Context ID must be in \[0, 1\]"):
-        decoder.decode_symbol_trusted(2)
-    with pytest.raises(NotImplementedError, match="decode_bypass"):
-        decoder.decode_bypass(1)
-
-
-def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_modes_fails() -> None:
+def test_facade_rejects_invalid_hybrid_components_and_inactive_modes_fails() -> None:
     buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
     facade = _real_facade()
     with pytest.raises(RuntimeError, match="Entropy encoder is not active"):
-        facade.encode_residual_trusted(0, buffer, 0, 0, 0)
+        facade.encode_residual(0, buffer, 0, 0, 0)
     with pytest.raises(RuntimeError, match="Entropy decoder is not active"):
-        facade.decode_residual_trusted(buffer, 0, 0, 0)
+        facade.decode_residual(buffer, 0, 0, 0)
 
     for mapper, message in (
         (_StaticHybridMapper(1, 2, 0), "Hybrid sign bit must be 0 or 1"),
@@ -1016,7 +762,7 @@ def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_mode
         )
         bad_facade.begin_encoder()
         with pytest.raises(ValueError, match=message):
-            bad_facade.encode_residual_trusted(1, buffer, 0, 0, 0)
+            bad_facade.encode_residual(1, buffer, 0, 0, 0)
 
     real_hybrid = EntropyCoderFacade(
         HybridTokenMapper(),
@@ -1025,7 +771,7 @@ def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_mode
     )
     real_hybrid.begin_encoder()
     with pytest.raises(ValueError, match=r"Hybrid token residual must be in \[-255, 255\]"):
-        real_hybrid.encode_residual_trusted(1000, buffer, 0, 0, 0)
+        real_hybrid.encode_residual(1000, buffer, 0, 0, 0)
 
     backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID, decode_symbols=[9])
     decoder = EntropyCoderFacade(HybridTokenMapper(), ContextModel(), backend)
@@ -1034,7 +780,7 @@ def test_facade_trusted_paths_reject_invalid_hybrid_components_and_inactive_mode
     metadata = decoder.export_coder_metadata()
     decoder.start_decoder(payload, metadata)
     with pytest.raises(ValueError, match=r"Hybrid token must be in \[0, 8\]"):
-        decoder.decode_residual_trusted(buffer, 0, 0, 0)
+        decoder.decode_residual(buffer, 0, 0, 0)
 
 
 def test_facade_bias_correction_roundtrip_reset_and_disabled_paths_passes() -> None:
@@ -1361,9 +1107,7 @@ def test_start_decoder_rejects_metadata_mismatched_with_injected_components_fail
     with pytest.raises(RuntimeError, match="Entropy decoder is not active"):
         wrong_backend.decode_residual(buffer, 0, 0, 0)
 
-    stub_context = PublicContextModelAdapter(
-        cast(ContextModel, _stub_context_attrs(context_count=5))
-    )
+    stub_context = _stub_context_attrs(context_count=5)
     stub_backend = _RecordingBackend(GOLOMB_RICE_BACKEND_ID, ZIGZAG_MAPPER_ID)
     stub_facade = EntropyCoderFacade(ZigzagMapper(), stub_context, stub_backend)
     stub_facade.begin_encoder()
@@ -1432,13 +1176,8 @@ def test_facade_encoder_and_decoder_lifecycle_misuse_fails() -> None:
         decoder.export_coder_metadata()
 
 
-def test_encode_residual_rejects_invalid_types_ranges_and_mapper_tokens_fails() -> None:
+def test_encode_residual_rejects_out_of_range_symbols_and_hybrid_residuals_fails() -> None:
     buffer = build_image(height=1, width=1, seed=DEFAULT_SEED)
-    for residual in (True, False, 1.5, "0", None):
-        facade = _real_facade()
-        facade.begin_encoder()
-        with pytest.raises(TypeError, match="residual must be an integer"):
-            facade.encode_residual(cast(int, residual), buffer, 0, 0, 0)
 
     facade = _real_facade()
     facade.begin_encoder()
@@ -1467,23 +1206,6 @@ def test_encode_residual_rejects_invalid_types_ranges_and_mapper_tokens_fails() 
         ValueError, match=r"Hybrid token residual must be in \[-255, 255\]; got 510"
     ):
         biased.encode_residual(MAX_RESIDUAL, buffer, 0, 0, 0)
-
-    mapper = _RecordingMapper(
-        HYBRID_TOKEN_MAPPER_ID,
-        lambda _residual: SimpleNamespace(token="1", sign=0, mantissa=0),
-        lambda _token, _sign, _mantissa: 0,
-    )
-    backend = _RecordingBackend(RANGE_BACKEND_ID, HYBRID_TOKEN_MAPPER_ID)
-    custom = EntropyCoderFacade(
-        PublicResidualMapperAdapter(cast(ResidualMapper, mapper)),
-        ContextModel(),
-        backend,
-    )
-    custom.begin_encoder()
-    backend.events.clear()
-    with pytest.raises(TypeError, match="token must be an integer"):
-        custom.encode_residual(1, buffer, 0, 0, 0)
-    assert backend.events == []
 
 
 def test_decode_residual_rejects_invalid_injected_backend_symbols_fails() -> None:

@@ -6,7 +6,6 @@ rounding. Contexts read only the four causal neighbors from the shared pixel
 helper; bias state is per-image and updates identically in encoder and decoder.
 """
 
-from numbers import Integral
 from typing import Final
 
 import numpy as np
@@ -20,10 +19,8 @@ from jpg_compress.utils.pixels import (
     NORTH_WEST,
     Cursor,
     SpatialOffset,
-    extract_causal_neighborhood,
     extract_causal_plane,
-    extract_causal_quad_trusted,
-    validate_canonical_buffer,
+    extract_causal_quad,
 )
 
 CONTEXT_MODEL_ID: Final = "shared_causal"
@@ -45,8 +42,8 @@ class ContextModel:
 
     Context computation is immutable and deterministic; only the optional bias
     correction holds per-image running state, reset with :meth:`reset_bias`.
-    Bias methods validate ``context`` as an integer in ``[0, 26]`` and raise
-    ``TypeError`` or ``ValueError`` otherwise.
+    Internal methods trust validated buffers, cursors, residuals and context
+    IDs.
     """
 
     context_model_id: Final = CONTEXT_MODEL_ID
@@ -57,14 +54,7 @@ class ContextModel:
 
         Args:
             bias_correction: Enable causal running-mean bias correction.
-
-        Raises:
-            TypeError: If ``bias_correction`` is not a boolean.
         """
-        if not isinstance(bias_correction, bool):
-            raise TypeError(
-                f"bias_correction must be a boolean; got {type(bias_correction).__name__}."
-            )
         self._bias_correction = bias_correction
         self._bias_sums = [0] * CONTEXT_COUNT
         self._bias_counts = [0] * CONTEXT_COUNT
@@ -89,26 +79,6 @@ class ContextModel:
         """Compute the context ID in ``[0, 26]`` for one subpixel at ``cursor``."""
         return compute_context(buffer, cursor, bit_depth=bit_depth)
 
-    def context_at_trusted(
-        self,
-        buffer: np.ndarray,
-        cursor: Cursor,
-        *,
-        bit_depth: int = DEFAULT_BIT_DEPTH,
-    ) -> int:
-        """Compute a context for a codec-validated buffer, cursor and bit depth."""
-        channel, row, col = cursor
-        # Midpoint of the unsigned sample range, used for out-of-bounds neighbors.
-        fallback = 1 << (bit_depth - 1)
-        left, north, north_west, north_east = extract_causal_quad_trusted(
-            buffer,
-            channel,
-            row,
-            col,
-            fallback=fallback,
-        )
-        return context_from_neighbors(left, north, north_west, north_east)
-
     def context_plane(
         self,
         buffer: np.ndarray,
@@ -123,50 +93,34 @@ class ContextModel:
         """Apply encoder-side bias correction; unchanged when disabled.
 
         When enabled returns ``raw_residual - bias_estimate(context)``.
-
-        Raises:
-            TypeError: If ``raw_residual`` is not an integer or is a boolean.
         """
-        residual = _require_integer(raw_residual, "raw_residual")
-        context_value = _validate_context(context)
         if not self._bias_correction:
-            return residual
-        return residual - self.bias_estimate(context_value)
+            return raw_residual
+        return raw_residual - self.bias_estimate(context)
 
     def remove_bias(self, adjusted_residual: int, context: int) -> int:
         """Undo decoder-side bias correction; unchanged when disabled.
 
         When enabled returns ``adjusted_residual + bias_estimate(context)``.
-
-        Raises:
-            TypeError: If ``adjusted_residual`` is not an integer or is a
-                boolean.
         """
-        residual = _require_integer(adjusted_residual, "adjusted_residual")
-        context_value = _validate_context(context)
         if not self._bias_correction:
-            return residual
-        return residual + self.bias_estimate(context_value)
+            return adjusted_residual
+        return adjusted_residual + self.bias_estimate(context)
 
     def update_bias(self, raw_residual: int, context: int) -> None:
         """Update running bias statistics with one true raw residual.
 
         No-op while bias correction is disabled. Updates and rescaling follow
         E-ADR-0004 so encoder and decoder state stay identical.
-
-        Raises:
-            TypeError: If ``raw_residual`` is not an integer or is a boolean.
         """
-        residual = _require_integer(raw_residual, "raw_residual")
-        context_value = _validate_context(context)
         if not self._bias_correction:
             return
-        self._bias_sums[context_value] += residual
-        self._bias_counts[context_value] += 1
-        if self._bias_counts[context_value] >= BIAS_RESCALE_THRESHOLD:
+        self._bias_sums[context] += raw_residual
+        self._bias_counts[context] += 1
+        if self._bias_counts[context] >= BIAS_RESCALE_THRESHOLD:
             # Halve accumulated sum and count to keep the running mean adaptive.
-            self._bias_sums[context_value] = round_div(self._bias_sums[context_value], 2)
-            self._bias_counts[context_value] = max(1, self._bias_counts[context_value] // 2)
+            self._bias_sums[context] = round_div(self._bias_sums[context], 2)
+            self._bias_counts[context] = max(1, self._bias_counts[context] // 2)
 
     def reset(self) -> None:
         """Alias for :meth:`reset_bias`."""
@@ -174,19 +128,18 @@ class ContextModel:
 
     def bias_estimate(self, context: int) -> int:
         """Return the running residual mean estimate, or 0 while count is zero."""
-        context_value = _validate_context(context)
-        count = self._bias_counts[context_value]
+        count = self._bias_counts[context]
         if count == 0:
             return 0
-        return round_div(self._bias_sums[context_value], count)
+        return round_div(self._bias_sums[context], count)
 
     def bias_sum(self, context: int) -> int:
         """Return the accumulated raw residual sum for ``context``."""
-        return self._bias_sums[_validate_context(context)]
+        return self._bias_sums[context]
 
     def bias_count(self, context: int) -> int:
         """Return the accumulated residual count for ``context``."""
-        return self._bias_counts[_validate_context(context)]
+        return self._bias_counts[context]
 
     def reset_bias(self) -> None:
         """Clear all per-context bias statistics for a fresh image."""
@@ -201,11 +154,15 @@ def compute_context(
     bit_depth: int = DEFAULT_BIT_DEPTH,
 ) -> int:
     """Compute the shared causal context ID at ``cursor`` from four causal neighbors."""
-    left, north, north_west, north_east = extract_causal_neighborhood(
+    channel, row, col = cursor
+    # Midpoint of the unsigned sample range, used for out-of-bounds neighbors.
+    fallback = 1 << (bit_depth - 1)
+    left, north, north_west, north_east = extract_causal_quad(
         buffer,
-        cursor,
-        CONTEXT_OFFSETS,
-        bit_depth=bit_depth,
+        channel,
+        row,
+        col,
+        fallback=fallback,
     )
     return context_from_neighbors(left, north, north_west, north_east)
 
@@ -221,7 +178,6 @@ def compute_context_plane(
     Matches :func:`compute_context` for every position, including boundaries
     (C-ADR-0002).
     """
-    validate_canonical_buffer(buffer, bit_depth=bit_depth)
     neighborhood = extract_causal_plane(
         buffer,
         channel,
@@ -273,16 +229,3 @@ def _quantize_gradient_plane(values: np.ndarray) -> np.ndarray:
         np.where(values > GRADIENT_DEAD_ZONE, 1, 0),
     )
     return np.asarray(quantized, dtype=np.int64)
-
-
-def _validate_context(context: object) -> int:
-    value = _require_integer(context, "context")
-    if not 0 <= value < CONTEXT_COUNT:
-        raise ValueError(f"Context ID must be in [0, {CONTEXT_COUNT - 1}]; got {value}.")
-    return value
-
-
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)

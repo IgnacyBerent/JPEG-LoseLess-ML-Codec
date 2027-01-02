@@ -1,7 +1,6 @@
 """Predictor interfaces, registry and LOCO-I exports."""
 
-from jpg_compress.predictors.adapters import PublicPredictorAdapter
-from jpg_compress.predictors.base import Predictor, PredictorFactory, TrustedPredictor
+from jpg_compress.predictors.base import Predictor, PredictorFactory
 from jpg_compress.predictors.registry import (
     GBDT_ID,
     LINEAR_ID,
@@ -27,8 +26,6 @@ __all__ = [
     "Predictor",
     "PredictorDescriptor",
     "PredictorFactory",
-    "PublicPredictorAdapter",
-    "TrustedPredictor",
     "get_predictor_descriptor",
     "get_predictor_factory",
     "known_predictor_ids",

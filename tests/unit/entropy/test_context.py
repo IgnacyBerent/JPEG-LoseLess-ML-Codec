@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from typing import cast
 
 import numpy as np
 import pytest
@@ -34,7 +33,6 @@ from jpg_compress.utils.pixels import (
 from tests.factories import (
     DEFAULT_SEED,
     build_causal_buffer,
-    build_image,
     build_residual_stream,
     build_sample_image,
     mutate_non_causal,
@@ -129,20 +127,7 @@ def test_context_from_neighbors_golden_passes(
     assert not isinstance(context, bool)
 
 
-def test_public_context_entry_points_reject_malformed_inputs_fails() -> None:
-    valid = build_image(height=2, width=2)
-    cases = [
-        ([[[0, 0, 0]]], (CHANNEL_G, 0, 0), 8, TypeError, r"must be a numpy\.ndarray"),
-        (valid, (CHANNEL_G, 2, 0), 8, ValueError, r"outside a 2x2 image"),
-        (valid, (CHANNEL_G, 0, 0), 16, ValueError, "Unsupported bit depth: 16"),
-    ]
-    for buffer, cursor, bit_depth, error, message in cases:
-        for operation in (compute_context, ContextModel().context_at):
-            with pytest.raises(error, match=message):
-                operation(cast(np.ndarray, buffer), cursor, bit_depth=bit_depth)
-
-
-def test_context_computation_matches_shared_neighborhood_and_trusted_paths_passes() -> None:
+def test_context_computation_matches_shared_neighborhood_and_model_path_passes() -> None:
     sentinel = 250
     cursor: Cursor = (CHANNEL_R, 2, 3)
     buffer = build_causal_buffer(
@@ -154,7 +139,6 @@ def test_context_computation_matches_shared_neighborhood_and_trusted_paths_passe
     assert sentinel not in neighbors
     assert context == context_from_neighbors(*neighbors)
     assert ContextModel().context_at(buffer, cursor) == context
-    assert ContextModel().context_at_trusted(buffer, cursor) == context
 
     for channel in CHANNELS:
         tiny_cursor: Cursor = (channel, 0, 0)
@@ -224,40 +208,6 @@ def test_batch_context_plane_matches_streaming_and_ignores_non_causal_values_pas
             assert compute_context(mutated, earlier) == expected
             assert ContextModel().context_at(mutated, earlier) == expected
             assert int(compute_context_plane(mutated, channel)[row, col]) == expected
-
-
-def test_context_model_rejects_non_boolean_bias_flag_and_bias_functions_reject_invalid_inputs_fails() -> (
-    None
-):
-    for value in (1, 0, "true", None):
-        with pytest.raises(TypeError, match="bias_correction must be a boolean"):
-            ContextModel(bias_correction=cast(bool, value))
-
-    operations: list[tuple[Callable[[ContextModel, object], object], str]] = [
-        (lambda model, context: model.bias_estimate(cast(int, context)), "context"),
-        (lambda model, context: model.bias_sum(cast(int, context)), "context"),
-        (lambda model, context: model.bias_count(cast(int, context)), "context"),
-        (lambda model, context: model.apply_bias(0, cast(int, context)), "context"),
-        (lambda model, context: model.remove_bias(0, cast(int, context)), "context"),
-        (lambda model, context: model.update_bias(0, cast(int, context)), "context"),
-    ]
-    for operation, name in operations:
-        for invalid_context in (-1, CONTEXT_COUNT):
-            with pytest.raises(ValueError, match=r"Context ID must be in \[0, 26\]"):
-                operation(ContextModel(bias_correction=True), invalid_context)
-        for bad_context in (True, 1.5, "0", None):
-            with pytest.raises(TypeError, match=f"{name} must be an integer"):
-                operation(ContextModel(bias_correction=True), bad_context)
-
-    residual_operations = [
-        (lambda model, value: model.apply_bias(cast(int, value), 0), "raw_residual"),
-        (lambda model, value: model.remove_bias(cast(int, value), 0), "adjusted_residual"),
-        (lambda model, value: model.update_bias(cast(int, value), 0), "raw_residual"),
-    ]
-    for operation, name in residual_operations:
-        for bad_value in (True, 1.5, "0", None):
-            with pytest.raises(TypeError, match=f"{name} must be an integer"):
-                operation(ContextModel(bias_correction=True), bad_value)
 
 
 def test_bias_disabled_default_and_rounding_mean_inversion_passes() -> None:

@@ -7,7 +7,6 @@ residuals.
 """
 
 import json
-from numbers import Integral
 from typing import Final
 
 from pydantic import ValidationError
@@ -47,57 +46,23 @@ class GolombRiceBackend:
         self._reader: _BitReader | None = None
 
     def start_encoder(self, context_count: int, alphabet_size: int) -> None:
-        """Reset all state for a fresh encoding stream.
-
-        Raises:
-            TypeError: If a count is not an integer or is a boolean.
-            ValueError: If a count is not positive.
-        """
-        context_total = _require_positive_integer(context_count, "context_count")
-        symbol_total = _require_positive_integer(alphabet_size, "alphabet_size")
-        self._reset_contexts(context_total, symbol_total)
+        """Reset all state for a fresh encoding stream."""
+        self._reset_contexts(context_count, alphabet_size)
         self._writer = _BitWriter()
         self._reader = None
         self._mode = _MODE_ENCODING
 
     def encode_symbol(self, symbol: int, context: int) -> None:
-        """Encode one mapped symbol with the context's adaptive ``k``.
+        """Encode one trustworthy mapped symbol with the context's adaptive ``k``.
 
         Raises:
             RuntimeError: If no encoder stream is active.
-            TypeError: If ``symbol`` or ``context`` is not an integer or is a
-                boolean.
-            ValueError: If ``symbol`` or ``context`` is out of range.
         """
         writer = self._writer
         if self._mode != _MODE_ENCODING or writer is None:
             raise RuntimeError("Golomb-Rice encoder is not active; call start_encoder first.")
-        context_id = self._validate_context(context)
-        symbol_value = _require_integer(symbol, "symbol")
-        if not 0 <= symbol_value < self._alphabet_size:
-            raise ValueError(
-                f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol_value}."
-            )
-        self.encode_symbol_trusted(symbol_value, context_id)
-
-    def encode_symbol_trusted(self, symbol: int, context: int) -> None:
-        """Encode a codec-validated mapped symbol with the context's adaptive ``k``.
-
-        Raises:
-            RuntimeError: If no encoder stream is active.
-            ValueError: If ``symbol`` or ``context`` is out of range.
-        """
-        writer = self._writer
-        if self._mode != _MODE_ENCODING or writer is None:
-            raise RuntimeError("Golomb-Rice encoder is not active; call start_encoder first.")
-        if not 0 <= context < self._context_count:
-            raise ValueError(
-                f"Context ID must be in [0, {self._context_count - 1}]; got {context}."
-            )
-        if not 0 <= symbol < self._alphabet_size:
-            raise ValueError(f"Symbol must be in [0, {self._alphabet_size - 1}]; got {symbol}.")
         a_value = self._a[context]
-        k = _derive_k_unchecked(a_value, self._n[context])
+        k = derive_k(a_value, self._n[context])
         # Quotient counts k-sized blocks; remainder is the low k bits.
         writer.write_unary(symbol >> k)
         if k > 0:
@@ -158,37 +123,13 @@ class GolombRiceBackend:
 
         Raises:
             RuntimeError: If no decoder stream is active.
-            TypeError: If ``context`` is not an integer or is a boolean.
-            ValueError: If ``context`` is out of range, the payload is
-                truncated/overrun, or the decoded symbol is outside the
-                alphabet.
+            ValueError: If the payload is truncated/overrun or the decoded
+                symbol is outside the alphabet.
         """
         reader = self._reader
         if self._mode != _MODE_DECODING or reader is None:
             raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")
-        context_id = self._validate_context(context)
-        return self.decode_symbol_trusted(context_id)
-
-    def decode_symbol_trusted(self, context: int) -> int:
-        """Decode the next symbol for a codec-validated context ID.
-
-        Returns:
-            The decoded non-negative mapped symbol.
-
-        Raises:
-            RuntimeError: If no decoder stream is active.
-            ValueError: If ``context`` is out of range, the payload is
-                truncated/overrun, or the decoded symbol is outside the
-                alphabet.
-        """
-        reader = self._reader
-        if self._mode != _MODE_DECODING or reader is None:
-            raise RuntimeError("Golomb-Rice decoder is not active; call start_decoder first.")
-        if not 0 <= context < self._context_count:
-            raise ValueError(
-                f"Context ID must be in [0, {self._context_count - 1}]; got {context}."
-            )
-        k = _derive_k_unchecked(self._a[context], self._n[context])
+        k = derive_k(self._a[context], self._n[context])
         symbol = reader.read_golomb_rice(k)
         if not 0 <= symbol < self._alphabet_size:
             raise ValueError(
@@ -216,12 +157,6 @@ class GolombRiceBackend:
         self._alphabet_size = alphabet_size
         self._a = [1] * context_count
         self._n = [1] * context_count
-
-    def _validate_context(self, context: object) -> int:
-        value = _require_integer(context, "context")
-        if not 0 <= value < self._context_count:
-            raise ValueError(f"Context ID must be in [0, {self._context_count - 1}]; got {value}.")
-        return value
 
 
 class _BitWriter:
@@ -341,18 +276,7 @@ class _BitReader:
 
 
 def derive_k(a: int, n: int) -> int:
-    """Derive the clamped Golomb-Rice parameter ``k`` from ``A`` and ``N``.
-
-    Raises:
-        TypeError: If ``a`` or ``n`` is not an integer or is a boolean.
-        ValueError: If ``a`` or ``n`` is not positive.
-    """
-    a_value = _require_positive_integer(a, "a")
-    n_value = _require_positive_integer(n, "n")
-    return _derive_k_unchecked(a_value, n_value)
-
-
-def _derive_k_unchecked(a: int, n: int) -> int:
+    """Derive the clamped Golomb-Rice parameter ``k`` from ``A`` and ``N``."""
     k = 0
     # Smallest k with N * 2**k >= A; compare by shifting instead of dividing.
     while k < MAX_K and (n << k) < a:
@@ -410,16 +334,3 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 def _reject_json_constant(token: str) -> object:
     raise ValueError(f"invalid JSON constant {token}.")
-
-
-def _require_positive_integer(value: object, name: str) -> int:
-    integer = _require_integer(value, name)
-    if integer < 1:
-        raise ValueError(f"{name} must be positive; got {integer}.")
-    return integer
-
-
-def _require_integer(value: object, name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, Integral):
-        raise TypeError(f"{name} must be an integer; got {type(value).__name__}.")
-    return int(value)

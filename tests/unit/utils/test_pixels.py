@@ -23,9 +23,8 @@ from jpg_compress.utils.pixels import (
     boundary_fallback,
     canonical_to_rgb,
     extract_causal_neighborhood,
-    extract_causal_neighborhood_trusted,
     extract_causal_plane,
-    extract_causal_quad_trusted,
+    extract_causal_quad,
     extract_causal_sample,
     iter_channel_traversal,
     iter_traversal,
@@ -208,39 +207,14 @@ def test_traversal_rejects_invalid_dimensions_and_channels_fails() -> None:
     [(4, 5), (1, 1), (1, 5), (2, 2), (5, 1)],
     ids=["interior-and-boundary", "tiny-1x1", "single-row", "tiny-2x2", "single-column"],
 )
-def test_trusted_causal_helpers_match_public_helpers_passes(height: int, width: int) -> None:
+def test_causal_quad_matches_neighborhood_passes(height: int, width: int) -> None:
     buffer = build_image(height=height, width=width, seed=DEFAULT_SEED)
     fallback = boundary_fallback()
     for cursor in iter_traversal(height, width):
         channel, row, col = cursor
-        assert extract_causal_quad_trusted(
-            buffer, channel, row, col, fallback=fallback
-        ) == extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS[:4])
-        assert extract_causal_neighborhood_trusted(
-            buffer, channel, row, col, STANDARD_OFFSETS, fallback=fallback
-        ) == extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS)
-
-
-def test_causal_helpers_reject_malformed_buffers_cursors_and_channels_fails() -> None:
-    malformed = cast(np.ndarray, [[[0, 0, 0]]])
-    for extract in (
-        lambda: extract_causal_sample(malformed, (CHANNEL_G, 0, 0), LEFT),
-        lambda: extract_causal_neighborhood(malformed, (CHANNEL_G, 0, 0)),
-        lambda: extract_causal_plane(malformed, CHANNEL_G),
-    ):
-        with pytest.raises(TypeError, match=r"must be a numpy\.ndarray"):
-            extract()
-
-    buffer = build_image(height=2, width=2, seed=DEFAULT_SEED)
-    for extract in (
-        lambda: extract_causal_sample(buffer, (CHANNEL_G, 2, 0), LEFT),
-        lambda: extract_causal_neighborhood(buffer, (CHANNEL_G, 2, 0), STANDARD_OFFSETS),
-    ):
-        with pytest.raises(ValueError, match=r"outside a 2x2 image"):
-            extract()
-    for channel in (-1, 3):
-        with pytest.raises(ValueError, match=r"Channel index must be in \[0, 3\)"):
-            extract_causal_plane(buffer, channel, STANDARD_OFFSETS)
+        assert extract_causal_quad(buffer, channel, row, col, fallback=fallback) == (
+            extract_causal_neighborhood(buffer, cursor, STANDARD_OFFSETS[:4])
+        )
 
 
 def test_causal_extraction_reads_only_causal_samples_with_shared_fallback_passes() -> None:
@@ -305,36 +279,6 @@ def test_causal_extraction_reads_only_causal_samples_with_shared_fallback_passes
         )
         == (128,) * 6
     )
-
-
-def test_causal_extraction_rejects_non_causal_later_and_malformed_offsets_fails() -> None:
-    cursor = (CHANNEL_G, 1, 2)
-    buffer = build_causal_buffer(height=3, width=4, cursor=cursor, sentinel=255)
-    for offset in ((0, 0), (0, 1), (1, 0), (1, -1)):
-        with pytest.raises(ValueError, match="not strictly causal"):
-            extract_causal_sample(buffer, cursor, offset)
-        with pytest.raises(ValueError, match="not strictly causal"):
-            extract_causal_neighborhood(buffer, cursor, [LEFT, offset])
-    for channel_offset in ((1, 0, 0), (1, -1, -1), (2, -1, 0)):
-        with pytest.raises(ValueError, match="reads a later channel"):
-            extract_causal_sample(buffer, cursor, channel_offset)
-        with pytest.raises(ValueError, match="reads a later channel"):
-            extract_causal_neighborhood(buffer, cursor, [channel_offset])
-    with pytest.raises(ValueError, match="reads before the first channel"):
-        extract_causal_sample(buffer, cursor, (-1, 0, 0))
-    with pytest.raises(ValueError, match="reads before the first channel"):
-        extract_causal_plane(buffer, CHANNEL_G, [(-1, 0, 0)])
-    for bad_offset in ((0,), (0, 0, 0, 0), (-1, -1, 0, 0)):
-        with pytest.raises(ValueError, match="Offset must be"):
-            extract_causal_sample(buffer, cursor, cast(CausalOffset, bad_offset))
-    for invalid_cursor, message in (
-        ((CHANNEL_G, 0), "Cursor must be"),
-        ((CHANNEL_G, -1, 0), r"outside a 3x4 image"),
-        ((CHANNEL_G, 0, 4), r"outside a 3x4 image"),
-        ((3, 1, 1), "Channel index must be in"),
-    ):
-        with pytest.raises(ValueError, match=message):
-            extract_causal_sample(buffer, cast(tuple[int, int, int], invalid_cursor), LEFT)
 
 
 @pytest.mark.parametrize(

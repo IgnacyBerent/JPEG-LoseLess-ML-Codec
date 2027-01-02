@@ -1,10 +1,11 @@
 """Codec-boundary predictor protocol and factory contract.
 
 Defines the injected ``Predictor`` interface (C-ADR-0001), deterministic
-clamped integer predictions (C-ADR-0004), explicit codec-validated trusted
-prediction (C-ADR-0007), the shared target contract (P-ADR-0006) and the
-per-channel bundle distinction (P-ADR-0005). Predictors do not own traversal,
-container handling, I/O or entropy coding.
+clamped integer predictions (C-ADR-0004), the shared target contract
+(P-ADR-0006) and the per-channel bundle distinction (P-ADR-0005). Internal
+prediction methods trust canonical buffers, cursors and bit depths validated at
+real boundaries (C-ADR-0007). Predictors do not own traversal, container
+handling, I/O or entropy coding.
 """
 
 from typing import Protocol, runtime_checkable
@@ -20,10 +21,12 @@ class Predictor(Protocol):
 
     Methods receive a canonical reconstructed G -> R -> B buffer, a cursor
     ``(channel, row, col)`` in progressive channel order, and the declared
-    ``bit_depth``. Implementations are stateless for a fixed image, must not
-    mutate the buffer, and may read only causal values per C-ADR-0002: never
-    the current pixel, future pixels/rows or later channels. Results are
-    clamped integers in ``[0, (1 << bit_depth) - 1]``.
+    ``bit_depth``. Inputs are validated once at real boundaries; internal
+    methods trust validated buffers, cursors and bit depths. Implementations are
+    stateless for a fixed image, must not mutate the buffer, and may read only
+    causal values per C-ADR-0002: never the current pixel, future pixels/rows or
+    later channels. Results are clamped integers in
+    ``[0, (1 << bit_depth) - 1]``.
 
     Attributes:
         predictor_id: Stable read-only wire predictor ID declared as a
@@ -67,21 +70,6 @@ class Predictor(Protocol):
             An ``int64`` array of shape ``(height, width)`` with clamped
             integer predictions.
         """
-        ...
-
-
-@runtime_checkable
-class TrustedPredictor(Predictor, Protocol):
-    """Predictor exposing a codec-validated hot-path prediction method."""
-
-    def predict_trusted(
-        self,
-        buffer: np.ndarray,
-        cursor: Cursor,
-        *,
-        bit_depth: int = DEFAULT_BIT_DEPTH,
-    ) -> int:
-        """Predict one subpixel for a codec-validated buffer and cursor."""
         ...
 
 

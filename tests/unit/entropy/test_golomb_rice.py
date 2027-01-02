@@ -1,7 +1,6 @@
 import json
 from typing import cast
 
-import numpy as np
 import pytest
 from pytest_mock import MockerFixture
 
@@ -229,23 +228,6 @@ def test_derive_k_matches_documented_smallest_k_passes(a: int, n: int, expected:
 
 
 @pytest.mark.parametrize(
-    ("a", "n", "error", "message"),
-    [
-        (0, 1, ValueError, "a must be positive"),
-        (1, 0, ValueError, "n must be positive"),
-        (True, 1, TypeError, "a must be an integer"),
-        (1, 1.5, TypeError, "n must be an integer"),
-    ],
-    ids=["zero-a", "zero-n", "bool-a", "float-n"],
-)
-def test_derive_k_fails_for_invalid_accumulators_fails(
-    a: object, n: object, error: type[Exception], message: str
-) -> None:
-    with pytest.raises(error, match=message):
-        derive_k(cast(int, a), cast(int, n))
-
-
-@pytest.mark.parametrize(
     ("symbols", "alphabet_size", "expected_payload"),
     [
         ([0], 16, b"\x80"),
@@ -368,47 +350,6 @@ def test_encoder_decoder_lifecycle_reuse_bypass_rejection_and_no_io_passes(
     ]
 
 
-@pytest.mark.parametrize(
-    ("context_count", "alphabet_size", "error", "message"),
-    [
-        (0, 16, ValueError, "context_count must be positive"),
-        (True, 16, TypeError, "context_count must be an integer"),
-        (1, 1.5, TypeError, "alphabet_size must be an integer"),
-    ],
-    ids=["zero-context-count", "bool-context-count", "float-alphabet-size"],
-)
-def test_start_encoder_fails_for_invalid_counts(
-    context_count: object, alphabet_size: object, error: type[Exception], message: str
-) -> None:
-    with pytest.raises(error, match=message):
-        GolombRiceBackend().start_encoder(cast(int, context_count), cast(int, alphabet_size))
-
-
-def test_encode_decode_reject_invalid_symbols_contexts_and_types_fails() -> None:
-    backend = _started_encoder()
-    for symbol in (-1, 16):
-        with pytest.raises(ValueError, match=r"Symbol must be in \[0, 15\]"):
-            backend.encode_symbol(symbol, 0)
-    for context in (-1, 4):
-        with pytest.raises(ValueError, match=r"Context ID must be in \[0, 3\]"):
-            backend.encode_symbol(0, context)
-
-    decoder_metadata, decoder_payload = _encode_symbols([], context_count=4)
-    decoder = GolombRiceBackend()
-    decoder.start_decoder(decoder_metadata, decoder_payload)
-    for context in (-1, 4):
-        with pytest.raises(ValueError, match=r"Context ID must be in \[0, 3\]"):
-            decoder.decode_symbol(context)
-
-    for value in (True, 1.5, "1", None, np.zeros(1, dtype=np.uint8)):
-        with pytest.raises(TypeError, match="symbol must be an integer"):
-            backend.encode_symbol(cast(int, value), 0)
-        with pytest.raises(TypeError, match="context must be an integer"):
-            backend.encode_symbol(0, cast(int, value))
-        with pytest.raises(TypeError, match="context must be an integer"):
-            decoder.decode_symbol(cast(int, value))
-
-
 def test_decode_rejects_outside_alphabet_truncated_and_overrun_payloads_fails() -> None:
     metadata, payload = _encode_symbols([(1, 0)], alphabet_size=2)
     parsed = _parse_metadata(metadata)
@@ -437,25 +378,6 @@ def test_decode_rejects_outside_alphabet_truncated_and_overrun_payloads_fails() 
     assert overrun.decode_symbol(0) == 0
     with pytest.raises(ValueError, match="truncated or overrun"):
         overrun.decode_symbol(0)
-
-
-def test_trusted_backend_symbol_entry_points_reject_inactive_and_out_of_range_fails() -> None:
-    backend = GolombRiceBackend()
-    with pytest.raises(RuntimeError, match="encoder is not active"):
-        backend.encode_symbol_trusted(0, 0)
-    backend.start_encoder(1, 4)
-    with pytest.raises(ValueError, match=r"Context ID must be in \[0, 0\]"):
-        backend.encode_symbol_trusted(0, 1)
-    with pytest.raises(ValueError, match=r"Symbol must be in \[0, 3\]"):
-        backend.encode_symbol_trusted(4, 0)
-
-    with pytest.raises(RuntimeError, match="decoder is not active"):
-        backend.decode_symbol_trusted(0)
-    metadata, payload = _encode_symbols([], context_count=1, alphabet_size=4)
-    decoder = GolombRiceBackend()
-    decoder.start_decoder(metadata, payload)
-    with pytest.raises(ValueError, match=r"Context ID must be in \[0, 0\]"):
-        decoder.decode_symbol_trusted(1)
 
 
 def test_internal_bit_primitives_pack_and_read_msb_first_bits_passes() -> None:
