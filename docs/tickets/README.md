@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0011](T-0011-static-context-conditioned-rans-backend.md) | Static context-conditioned rANS backend | implementation |
-| [T-0011-T](T-0011-T-static-context-conditioned-rans-backend.md) | Tests for static context-conditioned rANS backend | tests |
 | [T-0012](T-0012-model-artifact-bundle-infrastructure.md) | Model artifact bundle infrastructure | implementation |
 | [T-0012-T](T-0012-T-model-artifact-bundle-infrastructure.md) | Tests for model artifact bundle infrastructure | tests |
 | [T-0013](T-0013-linear-ridge-predictor.md) | Context-conditioned linear/ridge predictor | implementation |
