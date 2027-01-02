@@ -62,8 +62,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0015](T-0015-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
-| [T-0015-T](T-0015-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
 | [T-0016](T-0016-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
 | [T-0016-T](T-0016-T-masked-cnn-predictor.md) | Tests for masked CNN predictor | tests |
 | [T-0017](T-0017-training-evaluation-pipeline-gbdt-cnn-extension.md) | Training pipeline extension and artifacts for GBDT and masked CNN | implementation |
