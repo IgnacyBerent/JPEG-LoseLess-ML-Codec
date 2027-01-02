@@ -35,7 +35,7 @@ These tests pin the full benchmark protocol and overhead accounting without runn
 ## Out of scope
 
 - Editing production code under `src/`.
-- Running full 24-image trained-model benchmark and updating results/README (T-0020/T-0020-T).
+- Running the full 24-image benchmark with the committed T-0014/T-0017 model artifacts or updating results/README (T-0020/T-0020-T).
 - Testing predictor/entropy internals; adding tests for later tickets.
 
 ## Acceptance

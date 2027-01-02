@@ -5,11 +5,11 @@
 
 ## Goal
 
-Add verification tests only for the nine trained artifacts, full 24-image benchmark results and `results/README.md` in-sample report delivered by [T-0020](T-0020-train-artifacts-and-full-benchmark.md).
+Add verification tests only for the nine trained artifacts produced by T-0014/T-0017, the full 24-image benchmark results and `results/README.md` in-sample report delivered by [T-0020](T-0020-train-artifacts-and-full-benchmark.md).
 
 ## Context
 
-These verification tests confirm the final integration deliverable meets the assignment/ADR protocol without retraining models or running the full benchmark from scratch inside the tests. Follow [testing standards](../standards/testing.md): tests only, integration tier guarded for required artifacts/dataset/tools with explicit reasons, no production edits.
+These verification tests confirm the final integration deliverable meets the assignment/ADR protocol without retraining models or running the full benchmark from scratch inside the tests. Deployment artifacts are committed when each method is introduced (T-0014/T-0017); T-0020 verifies or refreshes them transiently if stale and runs the full benchmark/report. Follow [testing standards](../standards/testing.md): tests only, integration tier guarded for required artifacts/dataset/tools with explicit reasons, no production edits.
 
 ## In scope
 
@@ -23,7 +23,7 @@ These verification tests confirm the final integration deliverable meets the ass
 - **Checkpoint 4 verification:** after T-0020 produces results, verify and analyse the full matrix: 432 rows, all nine artifacts valid/checksummed, all 12 custom combinations lossless on every image, no missing/NaN metric columns, model artifact bytes separated from compressed size, deterministic ordering, and `results/README.md` matching the CSV with explicit in-sample status. Optionally reproduce one image through the CLI/API to confirm determinism; report a compact summary table and any anomalies in the testing handoff.
 
 - **Integration tier (`@pytest.mark.integration`):**
-  - Exactly nine physical deployment artifacts exist under `models/{linear,gbdt,masked_cnn}/v1/` (G/R/B each plus metadata.json); every bundle passes T-0012 validation (schema, method/version, channel hashes, bundle hash, library/version, quantization metadata, checksums) per [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md) and [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md).
+  - Exactly nine physical deployment artifacts exist under `models/{linear,gbdt,masked_cnn}/v1/` (G/R/B each plus metadata.json) from T-0014/T-0017 (or T-0020 refresh); every bundle passes T-0012 validation (schema, method/version, channel hashes, bundle hash, library/version, quantization metadata, checksums) per [C-ADR-0003](../adr/core/C0003-container-format-and-model-artifacts.md), [C-ADR-0006](../adr/core/C0006-ml-libraries-and-model-serialization.md) and [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md).
   - Each bundle metadata records seed 42, all 24 dataset filenames, split rule, sampling rule, selected configuration, full exhaustive grid results with 80 linear / 32 GBDT / 16 CNN configurations, validation conditional residual entropy/MAE metrics and quantized deployment formats matching [C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md), [P-ADR-0002](../adr/predictors/P0002-context-conditioned-linear-regression.md), [P-ADR-0003](../adr/predictors/P0003-gradient-boosted-tree-ensemble.md), [P-ADR-0004](../adr/predictors/P0004-masked-cnn-predictor.md) and [P-ADR-0006](../adr/predictors/P0006-shared-ml-predictor-contract.md); no raw float deployment checkpoints.
   - Artifact loader/save-load sanity on real bundles preserves predictions where cheap/guarded (no full image loop required); torch artifacts load only via `weights_only=True` boundary and tests skip with explicit reason if torch missing.
   - `results/benchmark_results.csv` exists and contains all 24 dataset images × (6 external baselines + 12 custom predictor×entropy combinations) = 432 rows with required columns; external codec names match T-0019; custom combinations cover all 12 with correct predictor/entropy pairing per [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md) and [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md).
@@ -36,7 +36,7 @@ These verification tests confirm the final integration deliverable meets the ass
 ## Out of scope
 
 - Editing production code, model artifacts, benchmark CSV/results/README, tests from earlier tickets' scope, configs or ADRs.
-- Retraining models or rerunning the full 24-image benchmark matrix inside tests.
+- Retraining or refreshing models or rerunning the full 24-image benchmark matrix inside tests.
 - Adding tests for new features not in T-0020.
 
 ## Acceptance

@@ -9,7 +9,7 @@ Expand the benchmark harness into the full matrix: 6 external baselines plus 4 p
 
 ## Context
 
-[C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md) requires the full matrix (existing baselines; LOCO-I/MED and each ML predictor combined with every selected entropy coder; predictor and entropy ablations), full overhead accounting and specified metrics. [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md) selects `rans`, `range`, `golomb_rice`; [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md) selects `linear`, `gbdt`, `masked_cnn` plus `loco_i` baseline; [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) keeps model artifact size separate. Existing baseline adapters live in `src/jpg_compress/codecs/` and benchmark orchestration in `src/jpg_compress/cli/benchmark.py`.
+[C-ADR-0005](../adr/core/C0005-training-evaluation-and-benchmark-protocol.md) requires the full matrix (existing baselines; LOCO-I/MED and each ML predictor combined with every selected entropy coder; predictor and entropy ablations), full overhead accounting and specified metrics. [E-ADR-0001](../adr/entropy/E0001-selected-entropy-coders.md) selects `rans`, `range`, `golomb_rice`; [P-ADR-0001](../adr/predictors/P0001-selected-ml-predictors.md) selects `linear`, `gbdt`, `masked_cnn` plus `loco_i` baseline; [P-ADR-0005](../adr/predictors/P0005-per-channel-model-artifacts.md) keeps model artifact size separate. Existing baseline adapters live in `src/jpg_compress/codecs/` and benchmark orchestration in `src/jpg_compress/cli/benchmark.py`. Deployment bundles for all ML predictors are produced by T-0014 and T-0017 and are available to this benchmark layer.
 
 ## In scope
 
@@ -37,7 +37,7 @@ Expand the benchmark harness into the full matrix: 6 external baselines plus 4 p
 
 ## Out of scope
 
-- Training artifacts or running the full 24-image benchmark to produce final results/README (T-0020).
+- Training artifacts (produced by T-0014/T-0017) or running the full 24-image benchmark to produce final results/README (T-0020).
 - Changing external baseline codecs/tools or predictor/entropy algorithms.
 - CLI compress/decompress behavior (T-0018) except benchmark option wiring.
 - Tests; tests belong to [T-0019-T](T-0019-T-benchmark-matrix.md).
