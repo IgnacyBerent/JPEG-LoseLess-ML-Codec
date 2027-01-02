@@ -90,7 +90,9 @@ def _fake_benchmark_row(file_name: str) -> dict[str, object]:
     }
 
 
-def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> None:
+def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes(
+    tiny_linear_models: ModelBundleMetadataSchema,
+) -> None:
     assert list(BENCHMARK_CODECS) == EXTERNAL_CODECS
     assert list(OWN_CODECS) == [
         "Own/loco_i/golomb_rice",
@@ -139,8 +141,18 @@ def test_codec_registries_and_prepare_own_codecs_use_session_cache_passes() -> N
         )
         selections.append(selection)
         prepared_entry = prepared[len(selections) - 1]
+        expected_selection = session.selection_with_model_reference(selection)
         assert prepared_entry.name == name
-        assert prepared_entry.selection == selection
+        assert prepared_entry.selection == expected_selection
+        if spec.predictor_id is PredictorIdType.LINEAR:
+            assert prepared_entry.selection.model_id == "linear"
+            assert prepared_entry.selection.model_version == tiny_linear_models.version
+            assert prepared_entry.selection.model_hash == tiny_linear_models.bundle_hash
+        else:
+            assert prepared_entry.selection == selection
+            assert prepared_entry.selection.model_id is None
+            assert prepared_entry.selection.model_version is None
+            assert prepared_entry.selection.model_hash is None
         assert prepared_entry.codec is session.prepare(
             spec.predictor_id,
             spec.entropy_id,
@@ -266,14 +278,7 @@ def test_benchmark_image_reuses_prepared_codec_and_writes_complete_container_pas
     png_path = tmp_path / "input.png"
     if mode == "own":
         session = CompositionSession()
-        prepared = tuple(
-            PreparedOwnCodec(
-                name=entry.name,
-                selection=session.selection_with_model_reference(entry.selection),
-                codec=entry.codec,
-            )
-            for entry in prepare_own_codecs(session)
-        )
+        prepared = prepare_own_codecs(session)
 
         def fail_if_reprepared(_session: CompositionSession) -> tuple[PreparedOwnCodec, ...]:
             raise AssertionError("prepared custom codecs must be reused")
