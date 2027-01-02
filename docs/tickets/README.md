@@ -61,8 +61,6 @@ governing decisions, scope, requirements, acceptance criteria and handoff rules.
 
 | ID | Title | Type |
 | --- | --- | --- |
-| [T-0014](T-0014-training-evaluation-pipeline.md) | Linear training and evaluation pipeline | implementation |
-| [T-0014-T](T-0014-T-training-evaluation-pipeline.md) | Tests for linear training and evaluation pipeline | tests |
 | [T-0015](T-0015-gbdt-predictor.md) | Gradient-boosted tree ensemble predictor | implementation |
 | [T-0015-T](T-0015-T-gbdt-predictor.md) | Tests for gradient-boosted tree ensemble predictor | tests |
 | [T-0016](T-0016-masked-cnn-predictor.md) | Masked CNN predictor | implementation |
